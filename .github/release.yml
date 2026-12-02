@@ -1,0 +1,102 @@
+name: Build and release packages
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test-and-release:
+    name: Test and publish addon and server module
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install addon test dependency
+        run: python -m pip install --upgrade pip lupa
+
+      - name: Run regression tests
+        run: sh tests/run-tests.sh
+
+      - name: Build separate installable ZIPs
+        id: packages
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          import zipfile
+          from pathlib import Path
+
+          root = Path.cwd()
+          dist = root / "dist"
+          dist.mkdir(exist_ok=True)
+
+          toc = (root / "addon/PrioCast/PrioCast.toc").read_text(encoding="utf-8")
+          addon_version_match = re.search(r"^## Version:\s*(\S+)", toc, re.MULTILINE)
+          module_header = (root / "mod-prio-cast/src/PrioCastInternal.h").read_text(encoding="utf-8")
+          module_version_match = re.search(r'PRIOCAST_MODULE_VERSION\[\]\s*=\s*"([^"]+)"', module_header)
+          if not addon_version_match or not module_version_match:
+              raise SystemExit("Could not determine addon/module version from source")
+          addon_version = addon_version_match.group(1)
+          module_version = module_version_match.group(1)
+
+          packages = [
+              (root / "addon/PrioCast", dist / f"PrioCast-Addon-{addon_version}.zip", "PrioCast"),
+              (root / "mod-prio-cast", dist / f"PrioCast-Server-Module-{module_version}.zip", "mod-prio-cast"),
+          ]
+          for source_dir, archive_path, top_level in packages:
+              with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+                  for path in sorted(source_dir.rglob("*")):
+                      if not path.is_file():
+                          continue
+                      relative = path.relative_to(source_dir)
+                      archive.write(path, Path(top_level) / relative)
+              with zipfile.ZipFile(archive_path) as archive:
+                  bad_entry = archive.testzip()
+                  if bad_entry:
+                      raise SystemExit(f"Corrupt archive {archive_path}: {bad_entry}")
+              print(f"Built {archive_path.name}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"addon_asset={packages[0][1].name}\n")
+              output.write(f"module_asset={packages[1][1].name}\n")
+              output.write(f"addon_version={addon_version}\n")
+              output.write(f"module_version={module_version}\n")
+          PY
+
+      - name: Create a GitHub release for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          ADDON_ASSET: ${{ steps.packages.outputs.addon_asset }}
+          MODULE_ASSET: ${{ steps.packages.outputs.module_asset }}
+          ADDON_VERSION: ${{ steps.packages.outputs.addon_version }}
+          MODULE_VERSION: ${{ steps.packages.outputs.module_version }}
+        run: |
+          short_sha="${COMMIT_SHA::7}"
+          tag="build-${RUN_NUMBER}-${RUN_ATTEMPT}"
+          title="PrioCast ${ADDON_VERSION} / module ${MODULE_VERSION} (${short_sha})"
+          notes=$(printf 'Automated packages for commit `%s`.\n\nAssets are separate installable archives: the addon ZIP contains `PrioCast/`; the server module ZIP contains `mod-prio-cast/`.' "$COMMIT_SHA")
+          gh release create "$tag" \
+            "dist/$ADDON_ASSET" \
+            "dist/$MODULE_ASSET" \
+            --target "$COMMIT_SHA" \
+            --title "$title" \
+            --notes "$notes"
