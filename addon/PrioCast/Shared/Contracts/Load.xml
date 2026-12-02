@@ -1,0 +1,5 @@
+<!-- Normalised response models shared across client and server boundaries. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="ClientResponseModels.lua" />
+    <Script file="ServerResponseModels.lua" />
+</Ui>

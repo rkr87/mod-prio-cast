@@ -1,0 +1,5 @@
+<!-- Manifest for loading WoW event and chat input adapters. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="AddonEvents.lua" />
+    <Script file="ChatCapture.lua" />
+</Ui>

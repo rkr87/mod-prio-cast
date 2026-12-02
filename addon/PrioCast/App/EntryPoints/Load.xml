@@ -1,0 +1,5 @@
+<!-- Input adapters load after Application composition and Presentation setup. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Include file="Commands\Load.xml" />
+    <Include file="Events\Load.xml" />
+</Ui>

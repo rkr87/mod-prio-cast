@@ -1,0 +1,57 @@
+###################################
+# PrioCast — priority conditional spell casting
+###################################
+# Copy this file to <worldserver-config-dir>/modules/mod-prio-cast.conf
+# (it is copied automatically at build time to configs/modules/),
+# edit, then apply with `.reload config` in-game (or restart).
+
+# Master switch. When disabled, the trigger spell and the .pc command are
+# refused for everyone (the module is fully inert: no casts, no messages).
+# Default: 1
+PrioCast.Enabled = 1
+
+# Spell ID used by the generated addon macro to activate the rotation.
+# Default 47322 is "Dragonblight Test Spell 02", an unused client test spell.
+# Keep the default unless you have configured a different trigger spell.
+# Default: 47322
+PrioCast.TriggerSpellId = 47322
+
+# Teach the trigger spell to every player on login. When 0, players must
+# already know the configured spell.
+# Default: 1
+PrioCast.TriggerAutoLearn = 1
+
+# Maximum number of priority rows accepted in one saved rotation.
+# Can be lowered per realm; values outside 1..32 fall back to 32.
+# Default: 32
+PrioCast.MaxEntries = 32
+
+# Highest server-log detail ordinary clients may request with `.pc debug ...`.
+# Levels: off < casts < errors < rows < verbose. `errors` shows only eligible
+# rows rejected by the server; `rows` adds every row's decision/reason, and
+# `verbose` adds atom-by-atom checks. GMs and administrators may use any level.
+# Keep this low on production realms: detailed levels generate more messages.
+# Default: errors
+PrioCast.MaxClientLogLevel = errors
+
+# Comma-separated condition atoms to disable on this server. Any rotation row
+# containing one of these checks is rejected from the parsed rotation.
+# Names are case-insensitive and use canonical condition fields:
+#   combat exists dead help harm stance mounted swimming underwater rooted
+#   casting pvp stealth hp power powerpct mana manapct cp enemies allies
+#   enemiesinfront alliesinfront helpers harmers distance distance3d behind infront
+#   level aura auratime ready usable candispel pet moving
+#   stunned incapacitated disoriented feared silenced disarmed cycloned
+#   horrored isplayer targeting isboss battleground item
+#   spec   (disables all explicit @-unit specs)
+# Example: PrioCast.DisabledConditions = helpers,harmers,usable
+# Default: (empty — all conditions enabled)
+PrioCast.DisabledConditions =
+
+# Comma-separated @-target spec TYPES to disable (rather than all specs).
+# Examples: target,pet,pettarget,unit,unitguid. `unit` disables every @unit(name);
+# `unitguid` disables every @unitguid(guid). Names and GUIDs are never listed here.
+# Any row containing one of these specs is rejected from the parsed rotation.
+# Default: (empty — all target specs enabled)
+PrioCast.DisabledTargets =
+

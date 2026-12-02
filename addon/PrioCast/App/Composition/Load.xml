@@ -1,0 +1,4 @@
+<!-- Manifest for loading the Application composition root. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="ConfigurePorts.lua" />
+</Ui>

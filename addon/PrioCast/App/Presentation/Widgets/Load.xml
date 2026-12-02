@@ -1,0 +1,11 @@
+<!-- Manifest for loading reusable Presentation widgets. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="Panel.lua" />
+    <Script file="Tooltip.lua" />
+    <Script file="Button.lua" />
+    <Script file="ScrollFrame.lua" />
+    <Script file="ConditionAutocomplete.lua" />
+    <Script file="TargetPicker.lua" />
+    <Script file="SpellPicker.lua" />
+    <Script file="SaveListPrompt.lua" />
+</Ui>

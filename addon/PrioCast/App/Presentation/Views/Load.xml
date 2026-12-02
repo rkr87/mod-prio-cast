@@ -1,0 +1,12 @@
+<!-- Manifest for loading Presentation pages and the log transcript view. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="RotationPage.lua" />
+    <Script file="ListMacroEditor.lua" />
+    <Script file="ListsPage.lua" />
+    <Script file="LogPage.lua" />
+    <Script file="GuidePage.lua" />
+    <Script file="MinimapButton.lua" />
+    <Script file="DebugPage.lua" />
+    <Script file="ConfigWindow.lua" />
+    <Script file="LogWindow.lua" />
+</Ui>

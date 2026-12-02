@@ -1,0 +1,12 @@
+<!-- Stateful Presentation coordinators and event bridges. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="ApplicationEventBridge.lua" />
+    <Script file="ChatNotificationController.lua" />
+    <Script file="ConditionSuggestionController.lua" />
+    <Script file="ConfigController.lua" />
+    <Script file="DebugResultController.lua" />
+    <Script file="ModalController.lua" />
+    <Script file="RotationReorderController.lua" />
+    <Script file="ScrollController.lua" />
+    <Script file="WindowGeometryController.lua" />
+</Ui>

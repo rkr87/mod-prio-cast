@@ -1,0 +1,11 @@
+<!-- Stateless action factories bound to view and widget events. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="ControlActions.lua" />
+    <Script file="DebugActions.lua" />
+    <Script file="ListActions.lua" />
+    <Script file="MacroActions.lua" />
+    <Script file="PickerActions.lua" />
+    <Script file="RotationActions.lua" />
+    <Script file="TooltipActions.lua" />
+    <Script file="WindowGeometryActions.lua" />
+</Ui>

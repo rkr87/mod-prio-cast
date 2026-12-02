@@ -1,0 +1,6 @@
+<!-- Shared foundations and data contracts loaded before their consumers. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Include file="Utils\Load.xml" />
+    <Include file="Contracts\Load.xml" />
+    <Include file="Core\Load.xml" />
+</Ui>

@@ -1,0 +1,7 @@
+<!-- Data implementations grouped by source and persistence responsibility. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Include file="Local\Load.xml" />
+    <Include file="Static\Load.xml" />
+    <Include file="Client\Load.xml" />
+    <Include file="Remote\Load.xml" />
+</Ui>

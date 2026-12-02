@@ -1,0 +1,7 @@
+<!-- Server protocol parsing, request commands and rotation transport. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="ProtocolContract.lua" />
+    <Script file="ServerRequestService.lua" />
+    <Script file="ServerProtocolHandler.lua" />
+    <Script file="RotationSyncTransport.lua" />
+</Ui>

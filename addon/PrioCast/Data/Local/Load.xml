@@ -1,0 +1,6 @@
+<!-- Saved-variable repositories. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="CharacterRotationRepository.lua" />
+    <Script file="CharacterPreferencesRepository.lua" />
+    <Script file="SavedListRepository.lua" />
+</Ui>

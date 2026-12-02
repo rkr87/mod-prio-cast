@@ -1,0 +1,8 @@
+<!-- Pure presentation formatting and view-model mapping modules. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="ConditionExplanationFormatter.lua" />
+    <Script file="ConditionCatalogueFormatter.lua" />
+    <Script file="LogTextFormatter.lua" />
+    <Script file="ServerRuleWarningFormatter.lua" />
+    <Script file="TargetCatalogueFormatter.lua" />
+</Ui>

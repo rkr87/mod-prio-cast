@@ -1,0 +1,13 @@
+<!-- Presentation formatting, UI primitives, actions, controllers and views. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Include file="Localisation\Load.xml" />
+    <Script file="State.lua" />
+    <Include file="Formatters\Load.xml" />
+    <Script file="Theme.lua" />
+    <Script file="Bootstrap.lua" />
+    <Include file="Widgets\Load.xml" />
+    <Script file="Facade.lua" />
+    <Include file="Actions\Load.xml" />
+    <Include file="Controllers\Load.xml" />
+    <Include file="Views\Load.xml" />
+</Ui>

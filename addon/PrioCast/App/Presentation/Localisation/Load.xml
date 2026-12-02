@@ -1,0 +1,6 @@
+<!-- Manifest for loading user-facing English (United States) strings. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- Always load enUS first as the fallback for clients without a locale override. -->
+    <Script file="enUS.lua" />
+    <Script file="Localise.lua" />
+</Ui>

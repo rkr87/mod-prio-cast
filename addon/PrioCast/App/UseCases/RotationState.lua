@@ -1,0 +1,57 @@
+-- Application runtime state and operations for the current rotation.
+
+local addonName, private = ...
+local ns = type(private) == "table" and private or _G.PrioCastPrivate
+setfenv(1, ns)
+
+rotationRows = { { spell = "", conditions = "", target = "" } }
+npoMode = "skip"
+rowWidgets, formContent, formScroll = {}, nil, nil
+spellPicker, targetPicker, savePrompt, unitTargetPrompt = nil
+listRowsContainer = nil
+listRows = {}
+testHooks = PRIOCAST_TEST_MODE and {} or nil
+if testHooks then
+	_G.PrioCastTestHooks = testHooks
+	testHooks.listRows = listRows
+	testHooks.getLogLines = GetLogLinesSnapshot
+	testHooks.appendLogLine = AppendLogLine
+	testHooks.getServerLogCount = GetServerLogCount
+	testHooks.getRotationEntryLimit = RotationEntryLimit
+	testHooks.countRotationEntries = CountRotationEntries
+	testHooks.getServerLogLevel = GetServerMaxLogLevel
+	testHooks.buildPayload = BuildPayload
+	testHooks.resolveClientUnitSpecs = ResolveClientUnitSpecs
+	testHooks.clientUnitSpecs = CLIENT_UNIT_SPECS
+	testHooks.parseConditionGroups = SplitConditionGroups
+	testHooks.explainConditionExpression = ExplainConditionExpression
+	testHooks.validateRotationImport = ValidateRotationImport
+	testHooks.targetSpecs = TARGETS
+	testHooks.targetLabels = TARGET_LABELS
+	testHooks.listDisplayIcon = function(...) return ApplicationPorts.macroIcons.display(...) end
+	testHooks.macroBody = function(...) return ApplicationPorts.triggerMacro.body(...) end
+	testHooks.macroIconList = function(...) return ApplicationPorts.macroIcons.list(...) end
+	testHooks.applyDefaultMacro = function(...) return ApplyDefaultTriggerMacro(...) end
+	testHooks.applyMacroForList = function(name) return ApplyListTriggerMacro(name) end
+	testHooks.createListSyncMacro = function(...) return ApplicationPorts.listMacros.create(...) end
+	testHooks.scanSpellbook = ScanSpellbook
+	testHooks.resolveSpell = ResolveSpell
+	testHooks.getHighestRank = function(name) return GetHighestSpellRank(name) end
+	testHooks.ensureDefaultMacro = function() return EnsureDefaultTriggerMacro() end
+	testHooks.configureTriggerSpell = function(...) return ApplicationPorts.triggerMacro.configure(...) end
+	testHooks.flushMacroUpdate = function() return ApplyQueuedTriggerMacro() end
+end
+function GetRotationRowsViewModel() return CopyRotationRows(rotationRows) end
+function GetRotationRowViewModel(rowIndex) return rotationRows[rowIndex] and CopyRotationRows({ rotationRows[rowIndex] })[1] or nil end
+function GetRotationRowCount() return #rotationRows end
+function GetRotationNoPowerMode() return npoMode end
+function BuildRotationText()
+	return SerialiseRotationRows(rotationRows, npoMode, false)
+end
+function BuildEnabledRotationText(rows, mode)
+	return SerialiseRotationRows(rows or rotationRows, mode or npoMode, true)
+end
+function SaveRotationDraft()
+	local text = BuildRotationText()
+	ApplicationPorts.rotationDraft.persist(text, rotationRows, npoMode)
+end

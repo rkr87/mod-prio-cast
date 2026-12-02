@@ -1,0 +1,6 @@
+<!-- Manifest for loading locale-independent Domain rules and vocabularies. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="ConditionCatalogue.lua" />
+    <Script file="ConditionValidation.lua" />
+    <Script file="TargetCatalogue.lua" />
+</Ui>

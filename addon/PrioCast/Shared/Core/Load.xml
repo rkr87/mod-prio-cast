@@ -1,0 +1,5 @@
+<!-- Manifest for loading Core state, events and logging services. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="Events.lua" />
+    <Script file="Logging.lua" />
+</Ui>

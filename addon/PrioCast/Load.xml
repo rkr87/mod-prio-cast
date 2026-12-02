@@ -1,0 +1,8 @@
+<!-- Addon layers: shared foundations, platform, domain, data, then application. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Include file="Shared\Load.xml" />
+    <Include file="Platform\Load.xml" />
+    <Include file="Domain\Load.xml" />
+    <Include file="Data\Load.xml" />
+    <Include file="App\Load.xml" />
+</Ui>

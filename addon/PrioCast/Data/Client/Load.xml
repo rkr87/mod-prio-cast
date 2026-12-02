@@ -1,0 +1,8 @@
+<!-- Client-backed spellbook and macro data services. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="SpellbookModel.lua" />
+    <Script file="SpellbookClientService.lua" />
+    <Script file="MacroIconService.lua" />
+    <Script file="TriggerMacroService.lua" />
+    <Script file="ListSyncMacroService.lua" />
+</Ui>

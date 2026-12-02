@@ -1,0 +1,11 @@
+<!-- Manifest for loading WoW platform API adapters. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="GlobalBinding.lua" />
+    <Script file="UnitAPI.lua" />
+    <Script file="SpellbookAPI.lua" />
+    <Script file="MacroAPI.lua" />
+    <Script file="ChatAPI.lua" />
+    <Script file="RuntimeAPI.lua" />
+    <Script file="UIAPI.lua" />
+    <Script file="SlashCommandAPI.lua" />
+</Ui>

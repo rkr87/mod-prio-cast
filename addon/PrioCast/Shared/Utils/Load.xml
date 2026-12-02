@@ -1,0 +1,5 @@
+<!-- Manifest for loading shared string and mathematical helpers. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="String.lua" />
+    <Script file="Math.lua" />
+</Ui>

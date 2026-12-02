@@ -1,0 +1,5 @@
+<!-- Manifest for loading slash-command input adapters. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="Lists.lua" />
+    <Script file="SlashCommands.lua" />
+</Ui>

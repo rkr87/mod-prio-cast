@@ -1,0 +1,21 @@
+<!-- Application use cases, policies and outbound capability contracts. -->
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="Ports.lua" />
+    <Script file="ServerStatus.lua" />
+    <Script file="Preferences.lua" />
+    <Script file="LoggingService.lua" />
+    <Script file="SpellResolver.lua" />
+    <Script file="TargetSpecs.lua" />
+    <Script file="ConditionPayload.lua" />
+    <Script file="RotationRows.lua" />
+    <Script file="RotationCodec.lua" />
+    <Script file="RotationState.lua" />
+    <Script file="LogSettings.lua" />
+    <Script file="SavedLists.lua" />
+    <Script file="StartupCoordinator.lua" />
+    <Script file="ServerRuleWarnings.lua" />
+    <Script file="MacroManagement.lua" />
+    <Script file="ConditionDiagnostics.lua" />
+    <Script file="RotationEditing.lua" />
+    <Script file="RotationSyncUseCases.lua" />
+</Ui>
