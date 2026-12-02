@@ -14,15 +14,15 @@ The trigger design was inspired by **[mod-rotation](https://github.com/Maddnes95
 
 ![rotation](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/rotation.jpg)
 
-**Rotation**
+**Auto-Suggest**
 
 ![auto-suggest](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/auto-suggest.png)
 
-**Rotation**
+**Condition Explanations**
 
 ![condition-explainer](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/condition-explainer.png)
 
-**Rotation**
+**Rotation List**
 
 ![rotation-list](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/guide.jpg)
 
