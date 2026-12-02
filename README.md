@@ -9,7 +9,26 @@ PrioCast began after I set up a local server so I could play with my partner and
 The trigger design was inspired by **[mod-rotation](https://github.com/Maddnes95/mod-rotation)** by **[Maddnes95](https://github.com/Maddnes95)**. Its use of a server-side test spell as the trigger, rather than server messages, offered a neat way to avoid latency and message-backlog problems. Thank you for the idea.
 
 ## Screenshots
-*coming soon*
+
+**Rotation**
+
+![rotation](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/rotation.jpg)
+
+**Rotation**
+
+![auto-suggest](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/auto-suggest.png)
+
+**Rotation**
+
+![condition-explainer](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/condition-explainer.png)
+
+**Rotation**
+
+![rotation-list](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/guide.jpg)
+
+**Rotation**
+
+![guide](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/guide.png)
 
 ## Players
 
@@ -21,7 +40,7 @@ The trigger design was inspired by **[mod-rotation](https://github.com/Maddnes95
 
 ### Build, save, and run a rotation
 
-1. In **Rotation**, add spells in priority order. Use the spell picker, optional per-row **Conditions**, and a target override if needed. Unknown spells can remain disabled in local lists; only eligible rows are synced.
+1. In ***Rotation***, add spells in priority order. Use the spell picker, optional per-row **Conditions**, and a target override if needed. Unknown spells can remain disabled in local lists; only eligible rows are synced.
 2. Save the rotation as a named list, then use **Lists → Sync** to send it to the server for this character. Sync is available only while you know the realm's configured trigger spell; without it, rotations can still be built and saved locally.
 3. Put the character's **PrioCast** trigger macro on the action bar and press it to evaluate the synced rotation.
 
