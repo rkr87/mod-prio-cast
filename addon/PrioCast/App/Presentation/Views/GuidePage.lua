@@ -56,7 +56,7 @@ function BuildGuidePage(guidePage)
 		return lines * 20
 	end
 	local ColourGuideText
-	local function ResizeGuideContent(resetScroll)
+	local function ResizeGuideContent(resetScroll, measuredPass)
 		local windowWidth = (cfgFrame.GetWidth and cfgFrame:GetWidth()) or 900
 		local viewportWidth = (guideScroll.GetWidth and guideScroll:GetWidth()) or (windowWidth - 80)
 		local width = math.max(360, math.min(viewportWidth, windowWidth - 60) - 18)
@@ -89,9 +89,14 @@ function BuildGuidePage(guidePage)
 				-- width after resizing. Keep one wrapped line of safety above the
 				-- conservative estimate, but don't let a stale value leave a large
 				-- blank gap before the next reference section.
-				local height = math.max(estimated, math.min(measured or 0, estimated + 20))
+				local height = estimated
+				if measuredPass and measured and measured > 18 then
+					-- After a frame, trust the fresh wrapped measurement when it is
+					-- plausible; cap outliers that still reflect a prior width.
+					height = math.min(measured, estimated + 20)
+				end
 				if block._pcGuideHeight ~= height then block:SetHeight(height); block._pcGuideHeight = height end
-				yOffset = yOffset + height + 12
+				yOffset = yOffset + height + 4
 			end
 			for index = #activeConditionChunks + 1, #conditionTextBlocks do conditionTextBlocks[index]:Hide() end
 			contentHeight = yOffset
@@ -106,6 +111,14 @@ function BuildGuidePage(guidePage)
 		UI.SetScrollChild(guideScroll, guideContent, 52)
 		if resetScroll then guideScroll:SetVerticalScroll(0) end
 		UpdateScrollBarVisibility(guideScroll)
+		if activeConditionChunks and not measuredPass and not guideContent._pcGuideMeasurePending then
+			guideContent._pcGuideMeasurePending = true
+			guideContent:SetScript("OnUpdate", function()
+				guideContent:SetScript("OnUpdate", nil)
+				guideContent._pcGuideMeasurePending = nil
+				ResizeGuideContent(false, true)
+			end)
+		end
 	end
 	ColourGuideText = function(text, colourConditionSyntax)
 		local green = string.format("|cff%02x%02x%02x", math.floor(THEME.accent[1] * 255), math.floor(THEME.accent[2] * 255), math.floor(THEME.accent[3] * 255))
