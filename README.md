@@ -24,7 +24,7 @@ The trigger design was inspired by **[mod-rotation](https://github.com/Maddnes95
 
 **Rotation List**
 
-![rotation-list](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/guide.jpg)
+![rotation-list](https://raw.githubusercontent.com/rkr87/mod-prio-cast/refs/heads/master/.docs/.assets/rotation-list.jpg)
 
 **Rotation**
 
