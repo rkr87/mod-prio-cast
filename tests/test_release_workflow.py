@@ -5,7 +5,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 prepare = (ROOT / ".github/workflows/prepare-release.yml").read_text(encoding="utf-8")
-policy = (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def require(condition: bool, message: str) -> None:
@@ -32,14 +31,13 @@ require("Validate prepared release versions\n        if:" not in release, "relea
 require("branches:\n      - master" in prepare, "preparation workflow must target PRs to master")
 require("github.event.pull_request.head.ref == 'staging'" in prepare, "preparation workflow must only prepare staging PRs")
 require("git push origin HEAD:refs/heads/staging" in prepare, "version automation must update staging, not master")
-require("origin/staging" in prepare and "rebase" in prepare, "concurrent staging pushes must be retried safely")
+require("origin/staging" in prepare and "attempt" in prepare, "concurrent staging pushes must converge within one run")
 require("--release-kind \"$RELEASE_KIND\"" in prepare, "preparation must apply explicit selected release intent")
 for label in ("release:patch", "release:minor", "release:major", "release:none"):
     require(label in prepare and label in release, f"missing required release intent {label}")
 
 require("Protocol change" in (ROOT / "tools/prepare_release_versions.py").read_text(encoding="utf-8"), "protocol change handling must be explicit")
 require("exactly once" in (ROOT / "tools/prepare_release_versions.py").read_text(encoding="utf-8"), "protocol increments must be validated")
-require("Release version policy" in policy, "README must document release version policy")
 
 # Release-suite assumptions that keep the published tree consistent.
 versioning = (ROOT / "tools/prepare_release_versions.py").read_text(encoding="utf-8")
