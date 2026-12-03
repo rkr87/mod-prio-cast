@@ -151,6 +151,8 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          RELEASE_KIND: ${{ steps.intent.outputs.kind }}
           ADDON_ASSET: ${{ steps.packages.outputs.addon_asset }}
           MODULE_ASSET: ${{ steps.packages.outputs.module_asset }}
           ADDON_VERSION: ${{ steps.packages.outputs.addon_version }}
@@ -159,7 +161,7 @@ jobs:
           short_sha="${COMMIT_SHA::7}"
           tag="build-${RUN_NUMBER}-${RUN_ATTEMPT}"
           title="PrioCast ${ADDON_VERSION} / module ${MODULE_VERSION} (${short_sha})"
-          notes=$(printf 'Automated release from staging PR #%s, merge commit `%s`.\n\nAssets are separate installable archives: the addon ZIP contains `PrioCast/`; the server module ZIP contains `mod-prio-cast/`.' "$PR_NUMBER" "$COMMIT_SHA")
+          notes=$(printf '%s\n\nReleased from staging PR #%s (intent: `release:%s`), squash commit `%s`.\n\nAssets are separate installable archives: the addon ZIP contains `PrioCast/`; the server module ZIP contains `mod-prio-cast/`.' "$PR_TITLE" "$PR_NUMBER" "$RELEASE_KIND" "$COMMIT_SHA")
           gh release create "$tag" \
             "dist/$ADDON_ASSET" \
             "dist/$MODULE_ASSET" \
