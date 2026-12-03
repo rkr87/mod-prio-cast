@@ -1,2 +1,21 @@
-/tests/
-/tools/
+# Local build noise.
+__pycache__/
+*.pyc
+
+# The release workflows depend on the regression suite and the build/release
+# tooling, so these files are tracked. Everything else under these directories
+# stays local.
+/tests/*
+!/tests/run-tests.sh
+!/tests/test.cpp
+!/tests/test_addon.py
+!/tests/test_release_versioning.py
+!/tests/test_release_workflow.py
+!/tests/stub/
+!/tests/stubs.h
+
+/tools/*
+!/tools/generate_priocast_schema.py
+!/tools/build_addon_zip.py
+!/tools/format_enus.py
+!/tools/prepare_release_versions.py

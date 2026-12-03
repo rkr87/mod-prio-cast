@@ -1,0 +1,485 @@
+/*
+ * Offline stub harness for mod-prio-cast. NOT a real AzerothCore build —
+ * it mimics just enough of the core API (units, auras, world cells,
+ * spells, the silent CheckCast probe) to exercise the module's logic.
+ *
+ * Build & run: ./tests/run-tests.sh
+ */
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <list>
+#include <deque>
+#include <unordered_map>
+#include <unordered_set>
+#include <cmath>
+#include <functional>
+#include <chrono>
+#include <iostream>
+typedef uint8_t uint8; typedef uint16_t uint16; typedef uint32_t uint32; typedef uint64_t uint64;
+using namespace std;
+
+// ---------------- enums ----------------
+enum Powers { POWER_MANA = 0, POWER_RAGE, POWER_FOCUS, POWER_ENERGY, POWER_RUNIC_POWER };
+enum CurrentSpellTypes { CURRENT_MELEE_SPELL = 0, CURRENT_GENERIC_SPELL = 1, CURRENT_CHANNELED_SPELL = 2, CURRENT_AUTOREPEAT_SPELL = 3 };
+enum SpellCastResult : uint8 {
+    SPELL_CAST_OK = 255,
+    SPELL_FAILED_SUCCESS = 0,
+    SPELL_FAILED_NO_POWER = 85,            // AC SharedDefines.h:85 — the insufficient-power cast result
+    SPELL_FAILED_AFFECTING_COMBAT = 1, SPELL_FAILED_BAD_TARGETS = 12, SPELL_FAILED_CASTER_AURASTATE = 22,
+    SPELL_FAILED_CASTER_DEAD = 23, SPELL_FAILED_DONT_REPORT = 27, SPELL_FAILED_FLEEING = 34,
+    SPELL_FAILED_LINE_OF_SIGHT = 47, SPELL_FAILED_MOVING = 51, SPELL_FAILED_NOT_BEHIND = 57,
+    SPELL_FAILED_NOT_READY = 67, SPELL_FAILED_NO_PET = 84, SPELL_FAILED_OUT_OF_RANGE = 97,
+    SPELL_FAILED_PACIFIED = 98, SPELL_FAILED_SILENCED = 104, SPELL_FAILED_SPELL_IN_PROGRESS = 105,
+    SPELL_FAILED_SPELL_UNAVAILABLE = 107, SPELL_FAILED_STUNNED = 108, SPELL_FAILED_TOO_CLOSE = 128,
+    SPELL_FAILED_UNIT_NOT_INFRONT = 134, SPELL_FAILED_UNKNOWN = 187
+};
+enum TriggerCastFlags : uint32 { TRIGGERED_NONE = 0x0, TRIGGERED_FULL_MASK = 0x7FFFF };
+enum DispelType { DISPEL_NONE = 0, DISPEL_MAGIC = 1, DISPEL_CURSE = 2, DISPEL_DISEASE = 3, DISPEL_POISON = 4, DISPEL_STEALTH = 5, DISPEL_ENRAGE = 9 };
+constexpr uint32 SPELL_EFFECT_DISPEL = 38;
+#define DISPEL_ALL_MASK ((1 << DISPEL_MAGIC) | (1 << DISPEL_CURSE) | (1 << DISPEL_DISEASE) | (1 << DISPEL_POISON))
+typedef std::list<std::pair<class Aura*, uint8>> DispelChargesList;
+#define UNIT_STATE_STUNNED 0x00100000
+#define UNIT_STATE_ROOT 0x00000400
+#define MECHANIC_DISORIENTED 2
+#define MECHANIC_DISARM 3
+#define MECHANIC_FEAR 5
+#define MECHANIC_ROOT 7
+#define MECHANIC_SILENCE 9
+#define MECHANIC_SLEEP 10
+#define MECHANIC_STUN 12
+#define MECHANIC_SNARE 11
+#define MECHANIC_DAZE 27
+#define MECHANIC_FREEZE 13
+#define MECHANIC_KNOCKOUT 14
+#define MECHANIC_POLYMORPH 17
+#define MECHANIC_BANISH 18
+#define MECHANIC_HORROR 24
+#define MECHANIC_SAPPED 29
+
+// forward decls for shared state
+class WorldObject;
+class Unit;
+class Player;
+class Creature;
+class Spell;
+class SpellCastTargets;
+
+// ---------------- shared state ----------------
+struct ObjectGuid {
+    uint64 raw = 0;
+    ObjectGuid() = default;
+    explicit ObjectGuid(uint64 v) : raw(v) {}
+    uint32 GetCounter() const { return static_cast<uint32>(raw); }
+    bool operator==(ObjectGuid const& o) const { return raw == o.raw; }
+    static ObjectGuid Empty;
+};
+inline ObjectGuid ObjectGuid::Empty{};
+
+static std::vector<uint32> g_casts;
+inline std::vector<std::string> g_msgs;
+static Unit* g_lastProbeTarget = nullptr;
+static Unit* g_lastCastTarget  = nullptr;
+static std::list<Unit*> g_worldUnits;   // what Cell::VisitObjects "sees"
+
+
+// minimal aura with stack amount (mirrors WotLK stacking auras)
+class Aura {
+public:
+    uint8 stackAmount = 1;
+    int32_t duration = 0;
+    uint8 GetStackAmount() const { return stackAmount; }
+    int32_t GetDuration() const { return duration; }
+};
+// stub entry for the GetDispellableAuraList machinery
+struct StubDispellableAura {
+    bool passive = false;
+    bool positive = true;    // harmless buff (target-side)
+    uint8 dispelType = DISPEL_MAGIC;
+    uint8 charges = 1;
+    uint8 stacks = 1;
+};
+struct MapStub { bool bgArena = false; bool IsBattlegroundOrArena() const { return bgArena; } };
+
+// ---------------- geometry ----------------
+class WorldObject {
+public:
+    float x = 0.0f, y = 0.0f, z = 0.0f, ori = 0.0f;
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return y; }
+    float GetPositionZ() const { return z; }
+    float GetOrientation() const { return ori; }
+};
+
+// ---------------- spell data registry ----------------
+struct SpellEffectStub {
+    uint32 Effect = 0;     // 0 == empty slot (IsEffect() semantics, like the core)
+    uint32 Mechanic = 0;
+    int32_t MiscValue = 0;
+    bool IsEffect() const { return Effect != 0; }
+};
+class Item;
+class SpellInfo {
+public:
+    uint32 Id = 0;
+    bool selfCast = false;
+    bool canTargetFriendly = true;
+    bool canTargetHostile = true;
+    SpellCastResult CheckExplicitTarget(WorldObject const* caster, WorldObject const* target, Item const* itemTarget = nullptr) const;
+    bool IsSelfCast() const { return selfCast; }
+    SpellEffectStub Effects[3] = {};   // MAX_SPELL_EFFECTS
+    char const* SpellName[16] = {};    // mirror of AC's locale-name array (enUS = 0)
+    uint32 PowerType = 1;   // POWER_RAGE
+    uint32 ManaCost = 0;
+    uint32 SchoolMask = 2;
+    uint32 DispelMask = 0;
+    uint32 GetDispelMask() const { return DispelMask; }
+    static uint32 GetDispelMask(DispelType type) { return 1u << static_cast<uint32>(type); }
+    uint32 GetSchoolMask() const { return SchoolMask; }
+    int CalcPowerCost(WorldObject const* /*caster*/, uint32 /*schoolMask*/, void* /*spell*/ = nullptr) const {
+        return static_cast<int>(ManaCost);
+    }
+};
+static std::unordered_map<uint32, SpellInfo> g_spellInfos;
+static std::unordered_map<uint32, SpellCastResult> g_probe;   // id -> forced CheckCast result
+static std::unordered_map<uint32, SpellCastResult> g_forcedCast;   // id -> result the "real" CastSpell reports
+
+class SpellMgrStub {
+public:
+    SpellInfo const* GetSpellInfo(uint32 id) const {
+        auto it = g_spellInfos.find(id);
+        return it == g_spellInfos.end() ? nullptr : &it->second;
+    }
+    uint32 GetSpellInfoStoreSize() const {
+        uint32 size = 0;
+        for (auto const& [id, spellInfo] : g_spellInfos) {
+            (void)spellInfo;
+            size = std::max(size, id + 1);
+        }
+        return size;
+    }
+};
+static SpellMgrStub g_spellMgrInstance;
+[[maybe_unused]] static SpellMgrStub* sSpellMgr = &g_spellMgrInstance;
+
+// ---------------- units ----------------
+class Unit : public WorldObject {
+public:
+    virtual ~Unit() = default;
+    std::unordered_set<uint32> auras;
+    uint64 auraMechanicMask = 0;
+    std::unordered_map<uint32, uint64> auraCasters;   // auraId -> caster guid counter
+    std::unordered_map<uint32, uint32> auraStacks;    // auraId -> total stacks (all casters), as GetAuraCount returns
+    std::unordered_map<uint32, uint32> myAuraStacks;  // auraId -> stacks of OUR application
+    std::unordered_map<uint32, int32_t> auraDurations; // auraId -> remaining milliseconds
+    float hpPct = 80.0f;
+    uint32 power = 500;   // core stores rage x10 (0-1000); module normalises to 0-100
+    Powers powerType = POWER_RAGE;
+    char const* name = "Testplayer";
+    uint32 maxPower = 100;
+    uint32 level = 80;
+    uint8 classId = 1;
+    bool inCombat = true;
+    bool alive = true;
+    bool mounted = false;
+    bool inWater = false;
+    bool underWater = false;
+    bool rooted = false;
+    bool hostile = true;
+    bool pvpFlag = false;
+    bool isCritter = false;
+    Spell* currentSpell = nullptr;     // generic spell slot
+    Spell* channeledSpell = nullptr;   // separate channeled-spell slot
+    ObjectGuid guid{ 0 };
+    uint32 unitState = 0;
+    bool moving = false;
+    bool isPlayerUnit = false;
+    uint8 comboPoints = 0;
+    Unit* comboTarget = nullptr;
+    Unit* victim = nullptr;
+    MapStub* map = nullptr;
+    std::vector<StubDispellableAura> dispellableAuras;
+    uint32 immuneEffectMask = 0;   // bit i set => immune to effect i (stub IsImmunedToSpellEffect)
+
+    bool HasUnitState(uint32 flags) const { return (unitState & flags) != 0; }
+    bool isMoving() const { return moving; }
+    bool IsPlayer() const { return isPlayerUnit; }
+    virtual Creature* ToCreature();
+    virtual Player* ToPlayer() { return nullptr; }
+    bool IsInMap(WorldObject const*) const { return true; }
+    Unit* GetVictim() const { return victim; }
+    MapStub* GetMap() const { return map; }
+    uint8 GetComboPoints(Unit const* who = nullptr) const { return (!who || comboTarget == who) ? comboPoints : 0; }
+    bool IsImmunedToSpellEffect(SpellInfo const*, uint32 index, WorldObject const*) const { return (immuneEffectMask & (1u << index)) != 0; }
+    void GetDispellableAuraList(Unit* /*caster*/, uint32 dispelMask, DispelChargesList& out, SpellInfo const* /*dispelSpell*/) const {
+        bool positive = !hostile;   // mirror of the reaction heuristic (hostile target => keep positive auras)
+        for (auto const& a : dispellableAuras) {
+            if (a.passive) continue;
+            if (!((1u << a.dispelType) & dispelMask)) continue;
+            if (a.dispelType == DISPEL_MAGIC && a.positive == positive) continue;
+            out.push_back({ nullptr, (uint8)(a.charges ? a.charges : a.stacks) });
+        }
+    }
+
+    bool IsInCombat() const { return inCombat; }
+    bool IsMounted() const { return mounted; }
+    bool IsRooted() const { return rooted; }
+    bool IsInWater() const { return inWater; }
+    bool IsUnderWater() const { return underWater; }
+    bool IsAlive() const { return alive; }
+    bool IsHostileTo(Unit const*) const { return hostile; }
+    bool IsFriendlyTo(Unit const*) const { return !hostile; }
+    float GetHealthPct() const { return hpPct; }
+    uint32 GetLevel() const { return level; }
+    uint8 getClass() const { return classId; }
+    Powers getPowerType() const { return powerType; }
+    uint32 GetPower(Powers) const { return power; }
+    uint32 GetMaxPower(Powers) const { return maxPower; }
+    float GetPowerPct(Powers) const { return maxPower ? 100.0f * power / maxPower : 0.0f; }
+    bool HasAura(uint32 id) const { return auras.count(id) != 0; }
+    bool HasAuraWithMechanic(uint64 mechanicMask) const { return (auraMechanicMask & mechanicMask) != 0; }
+    bool HasAura(uint32 id, ObjectGuid caster) const {
+        auto it = auraCasters.find(id);
+        return it != auraCasters.end() && it->second == caster.GetCounter();
+    }
+    uint32 GetAuraCount(uint32 id) const {
+        auto it = auraStacks.find(id);
+        if (it != auraStacks.end()) return it->second;
+        return auras.count(id) ? 1u : 0u;
+    }
+    Aura* GetAura(uint32 id, ObjectGuid caster = ObjectGuid::Empty, ObjectGuid = ObjectGuid::Empty, uint8 = 0) const {
+        if (!caster.raw) { if (!auras.count(id)) return nullptr; }
+        else { auto it = auraCasters.find(id); if (it == auraCasters.end() || it->second != caster.GetCounter()) return nullptr; }
+        static Aura a;
+        auto st = myAuraStacks.find(id);
+        a.stackAmount = (uint8)(st == myAuraStacks.end() ? 1 : st->second);
+        auto durationIt = auraDurations.find(id);
+        a.duration = durationIt == auraDurations.end() ? 0 : durationIt->second;
+        return &a;
+    }
+    Spell* GetCurrentSpell(CurrentSpellTypes type) const {
+        return type == CURRENT_CHANNELED_SPELL ? channeledSpell : (type == CURRENT_GENERIC_SPELL ? currentSpell : nullptr);
+    }
+    // AC parity signature; the harness models either active non-melee slot as a cast bar.
+    bool IsNonMeleeSpellCast(bool /*withDelayed*/, bool /*skipChanneled*/ = false, bool /*skipAutorepeat*/ = false,
+                             bool /*isAutoshoot*/ = false, bool /*skipInstant*/ = true) const { return currentSpell != nullptr || channeledSpell != nullptr; }
+    ObjectGuid GetGUID() const { return guid; }
+    char const* GetName() const { return name; }
+    bool IsPvP() const { return pvpFlag; }
+};
+
+inline SpellCastResult SpellInfo::CheckExplicitTarget(WorldObject const* caster, WorldObject const* target, Item const*) const {
+    auto const* unitCaster = static_cast<Unit const*>(caster);
+    auto const* unitTarget = static_cast<Unit const*>(target);
+    return unitTarget->IsHostileTo(unitCaster) ? (canTargetHostile ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS)
+        : (canTargetFriendly ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS);
+}
+
+struct CreatureTemplateStub { uint32 rank = 0; uint32 type_flags = 0; };
+using CreatureTemplate = CreatureTemplateStub;
+constexpr uint32 CREATURE_TYPE_FLAG_BOSS_MOB = 0x4;
+class Creature : public Unit {
+public:
+    CreatureTemplateStub creatureTemplate;
+    CreatureTemplateStub const* GetCreatureTemplate() const { return &creatureTemplate; }
+    Creature* ToCreature() override { return this; }
+};
+inline Creature* Unit::ToCreature() { return dynamic_cast<Creature*>(this); }
+inline constexpr uint32 CREATURE_ELITE_WORLDBOSS = 3;
+
+// real-ish SpellCastTargets
+class SpellCastTargets {
+public:
+    Unit* unitTarget = nullptr;
+    void SetUnitTarget(Unit* t) { if (t) unitTarget = t; }   // mirrors core: nullptr is a no-op
+    Unit* GetUnitTarget() const { return unitTarget; }
+};
+
+class CustomSpellValues {};
+
+// Spell stub with scriptable probe result (mirrors core: no client packets, no state consumed)
+class Spell {
+public:
+    Spell(Unit* caster, SpellInfo const* info, TriggerCastFlags, ObjectGuid)
+        : m_caster(caster), m_spellInfo(info) {}
+    void InitExplicitTargets(SpellCastTargets const& t) { m_targets = t; g_lastProbeTarget = t.unitTarget; }
+    void LoadScripts() {}
+    SpellCastResult CheckCast(bool /*strict*/) const {
+        auto it = g_probe.find(m_spellInfo ? m_spellInfo->Id : 0);
+        return it == g_probe.end() ? SPELL_CAST_OK : it->second;
+    }
+public:
+    Unit* m_caster;
+    SpellInfo const* m_spellInfo;   // AC: public const member
+private:
+    SpellCastTargets m_targets;
+};
+
+// ---------------- world/cells ----------------
+namespace Acore {
+template <typename Check>
+class UnitListSearcher {
+public:
+    UnitListSearcher(WorldObject const* obj, std::list<Unit*>& out, Check const& check)
+        : m_obj(obj), m_out(out), m_check(check) {}
+    void Collect(std::list<Unit*> const& units, float radius) {
+        for (Unit* u : units) {
+            if (!u) continue;
+            float dx = u->GetPositionX() - m_obj->GetPositionX();
+            float dy = u->GetPositionY() - m_obj->GetPositionY();
+            if (dx * dx + dy * dy > radius * radius) continue;
+            if (m_check(u)) m_out.push_back(u);
+        }
+    }
+private:
+    WorldObject const* m_obj;
+    std::list<Unit*>& m_out;
+    Check m_check;
+};
+
+class AnyUnfriendlyNoTotemUnitInObjectRangeCheck {
+public:
+    AnyUnfriendlyNoTotemUnitInObjectRangeCheck(WorldObject const*, Unit const*, float) {}
+    bool operator()(Unit const* u) const { return u && u->alive && u->hostile && !u->isCritter; }
+};
+class AnyFriendlyNotSelfUnitInObjectRangeCheck {
+public:
+    AnyFriendlyNotSelfUnitInObjectRangeCheck(WorldObject const*, Unit const* ref, float, bool) : m_ref(ref) {}
+    bool operator()(Unit const* u) const { return u && u->alive && !u->hostile && u != m_ref; }
+private:
+    Unit const* m_ref;
+};
+}
+
+struct Cell {
+    template <typename Searcher>
+    static void VisitObjects(WorldObject const*, Searcher& searcher, float radius) {
+        searcher.Collect(g_worldUnits, radius);
+    }
+};
+
+// ---------------- group (minimal, faithful enough for allyhp) ----------------
+class GroupReference {
+public:
+    explicit GroupReference(Player* src) : m_src(src) {}
+    Player* GetSource() const { return m_src; }
+    GroupReference* next() const { return m_next; }
+private:
+    Player* m_src;
+    GroupReference* m_next = nullptr;
+    friend class Group;
+};
+class Player;
+class Group {
+public:
+    bool raid = false;
+    bool isRaidGroup() const { return raid; }
+    // std::deque keeps element addresses stable across push_back
+    std::deque<GroupReference> refs;
+    GroupReference* GetFirstMember() { return refs.empty() ? nullptr : &refs.front(); }
+    void Add(Player* p) {
+        refs.emplace_back(p);
+        if (refs.size() > 1) { refs[refs.size() - 2].m_next = &refs.back(); }
+        refs.back().m_next = nullptr;
+    }
+};
+
+// GUID -> unit lookup for @-spec manifest resolution (stub ObjectAccessor)
+static std::unordered_map<uint64, Unit*> g_guidRegistry;
+namespace ObjectAccessor {
+    inline Unit* GetUnit(WorldObject const&, ObjectGuid const& guid) {
+        auto it = g_guidRegistry.find(guid.raw);
+        return it == g_guidRegistry.end() ? nullptr : it->second;
+    }
+}
+
+// ---------------- session / player ----------------
+enum SecurityLevel { SEC_PLAYER = 0, SEC_MODERATOR, SEC_GAMEMASTER, SEC_ADMINISTRATOR };
+class WorldSession { Player* p_ = nullptr; public: void SetPlayer(Player* p) { p_ = p; } Player* GetPlayer() const { return p_; } int securityLevel = SEC_PLAYER; int GetSecurity() const { return securityLevel; } };
+// minimal deferred-event queue mirroring the core's public Object::m_Events
+class EventProcessor {
+public:
+    struct Pending { std::function<void()> fn; };
+    std::deque<Pending> pending;
+    template<typename F> void AddEventAtOffset(F&& fn, std::chrono::milliseconds /*offset*/) {
+        pending.push_back({ std::function<void()>(std::forward<F>(fn)) });
+    }
+    void RunAll() {
+        std::deque<Pending> run;
+        run.swap(pending);
+        for (auto& p : run) p.fn();
+    }
+};
+static std::vector<uint32> g_learnedSpells;
+
+class Player : public Unit {
+public:
+    EventProcessor m_Events;
+    Player() { guid.raw = 42; hostile = false; isPlayerUnit = true; }
+    Player* ToPlayer() override { return this; }
+    void learnSpell(uint32 id, bool = false, bool = false) { g_learnedSpells.push_back(id); known.insert(id); }
+    WorldSession* GetSession() const { static WorldSession s; const_cast<WorldSession*>(&s)->SetPlayer(const_cast<Player*>(this)); return const_cast<WorldSession*>(&s); }
+    Unit* sel = nullptr;
+    Unit* GetSelectedUnit() const { return sel; }
+    Unit* pet = nullptr;
+    MapStub* petMap = nullptr;
+    Unit* GetGuardianPet() const { return pet; }
+    Group* groupPtr = nullptr;
+    Group* GetGroup() const { return groupPtr; }
+    uint8 subGroup = 0;
+    uint8 GetSubGroup() const { return subGroup; }
+    std::unordered_map<uint32, uint32> items;
+    uint32 GetItemCount(uint32 item) const {
+        auto it = items.find(item);
+        return it == items.end() ? 0 : it->second;
+    }
+    bool HasItemCount(uint32 item, uint32 count = 1, bool = false) const {
+        return GetItemCount(item) >= count;
+    }
+    std::unordered_set<uint32> known = {5308, 12294, 34428, 7384, 13655, 2457, 9999, 47322};
+    std::unordered_set<uint32> onCd;
+    bool HasSpell(uint32 id) const { return known.count(id) != 0; }
+    bool HasSpellCooldown(uint32 id) const { return onCd.count(id) != 0; }
+    // the module calls player->CastSpell(targets, info, nullptr, TRIGGERED_NONE)
+    SpellCastResult CastSpell(SpellCastTargets const& t, SpellInfo const* info, CustomSpellValues const*, TriggerCastFlags) {
+        g_casts.push_back(info ? info->Id : 0);
+        g_lastCastTarget = t.unitTarget;
+        auto it = g_forcedCast.find(info ? info->Id : 0);
+        if (it != g_forcedCast.end())
+            return it->second;
+        return SPELL_CAST_OK;
+    }
+};
+
+class ChatHandler {
+    WorldSession* s_;
+public:
+    explicit ChatHandler(WorldSession* s = nullptr) : s_(s) {}
+    WorldSession* GetSession() const { return s_; }
+    void SendSysMessage(char const* m) const { g_msgs.emplace_back(m ? m : ""); }
+    void SendSysMessage(std::string const& m) const { g_msgs.emplace_back(m); }
+};
+
+namespace Acore { namespace ChatCommands {
+    enum class Console : bool { No = false, Yes = true };
+    // reproduces Acore::ChatCommands::Tail from ChatCommandTags.h:
+    // consumes the ENTIRE remainder of the command line
+    struct Tail : std::string_view {
+        using std::string_view::operator=;
+        Tail() : std::string_view() {}
+        Tail(char const* s) : std::string_view(s) {}
+        Tail(std::string const& s) : std::string_view(s) {}
+        Tail(std::string_view s) : std::string_view(s) {}
+    };
+    struct ChatCommandBuilder { template <typename... A> ChatCommandBuilder(A&&...) {} };
+    using ChatCommandTable = std::vector<ChatCommandBuilder>;
+} }
+class ScriptObject { public: explicit ScriptObject(char const*) {} virtual ~ScriptObject() = default; };
+class CommandScript : public ScriptObject {
+public:
+    explicit CommandScript(char const* name) : ScriptObject(name) {}
+    virtual Acore::ChatCommands::ChatCommandTable GetCommands() const = 0;
+protected:
+    ~CommandScript() = default;
+};

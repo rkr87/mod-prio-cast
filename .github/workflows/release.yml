@@ -1,32 +1,100 @@
 name: Build and release packages
 
 on:
-  push:
+  pull_request:
+    types: [closed]
     branches:
       - master
-  workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
   test-and-release:
-    name: publish addon and server module
+    name: Test and publish addon and server module
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == 'master' &&
+      github.event.pull_request.head.ref == 'staging' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
+      - name: Check out master at the merge
         uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+
+      - name: Resolve the merged commit
+        id: merged
+        env:
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          # merge_commit_sha is only a master commit for merge commits. With
+          # squash or rebase merges it points at the PR head, so verify ancestry
+          # and otherwise release the current master tip.
+          if [ -n "$MERGE_SHA" ] && git merge-base --is-ancestor "$MERGE_SHA" HEAD; then
+            commit="$MERGE_SHA"
+          else
+            commit=$(git rev-parse HEAD)
+          fi
+          git checkout --quiet --detach "$commit"
+          echo "Releasing commit $commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      - name: Install addon test dependency
+        run: python -m pip install --upgrade pip lupa
+
+      - name: Verify merged release intent
+        id: intent
+        env:
+          EVENT_PATH: ${{ github.event_path }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ["EVENT_PATH"]).read_text(encoding="utf-8"))
+          labels = {item["name"] for item in event["pull_request"].get("labels", [])}
+          intents = labels.intersection({"release:patch", "release:minor", "release:major", "release:none"})
+          if len(intents) != 1:
+              raise SystemExit(f"Merged staging PR must have exactly one release intent label; found {sorted(intents)}")
+          intent = next(iter(intents))
+          release = "false" if intent == "release:none" else "true"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"release={release}\n")
+              output.write(f"kind={intent.split(':', 1)[1]}\n")
+          print(f"Merged with {intent}; package release: {release}")
+          PY
+
+      - name: Run regression tests
+        if: steps.intent.outputs.release == 'true'
+        run: sh tests/run-tests.sh
+
+      - name: Validate prepared release versions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_SHA: ${{ steps.merged.outputs.commit }}
+          RELEASE_KIND: ${{ steps.intent.outputs.kind }}
+        run: >-
+          python3 tools/prepare_release_versions.py
+          --base-ref "$BASE_SHA"
+          --head-ref "$MERGE_SHA"
+          --release-kind "$RELEASE_KIND"
+          --check-prepared
+
       - name: Build separate installable ZIPs
+        if: steps.intent.outputs.release == 'true'
         id: packages
         shell: bash
         run: |
@@ -43,7 +111,7 @@ jobs:
           toc = (root / "addon/PrioCast/PrioCast.toc").read_text(encoding="utf-8")
           addon_version_match = re.search(r"^## Version:\s*(\S+)", toc, re.MULTILINE)
           module_header = (root / "mod-prio-cast/src/PrioCastInternal.h").read_text(encoding="utf-8")
-          module_version_match = re.search(r'PRIOCAST_MODULE_VERSION\[\]\s*=\s*"([^"]+)"', module_header)
+          module_version_match = re.search(r'PRIOCAST_MODULE_VERSION\[\]\s*=\s*"([^\"]+)"', module_header)
           if not addon_version_match or not module_version_match:
               raise SystemExit("Could not determine addon/module version from source")
           addon_version = addon_version_match.group(1)
@@ -64,6 +132,8 @@ jobs:
                   bad_entry = archive.testzip()
                   if bad_entry:
                       raise SystemExit(f"Corrupt archive {archive_path}: {bad_entry}")
+                  if any(name.startswith("Instructions/") for name in archive.namelist()):
+                      raise SystemExit(f"Forbidden Instructions/ content in {archive_path}")
               print(f"Built {archive_path.name}")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -73,12 +143,14 @@ jobs:
               output.write(f"module_version={module_version}\n")
           PY
 
-      - name: Create a GitHub release for this commit
+      - name: Create a GitHub release for this merge
+        if: steps.intent.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_SHA: ${{ steps.merged.outputs.commit }}
           RUN_NUMBER: ${{ github.run_number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           ADDON_ASSET: ${{ steps.packages.outputs.addon_asset }}
           MODULE_ASSET: ${{ steps.packages.outputs.module_asset }}
           ADDON_VERSION: ${{ steps.packages.outputs.addon_version }}
@@ -87,7 +159,7 @@ jobs:
           short_sha="${COMMIT_SHA::7}"
           tag="build-${RUN_NUMBER}-${RUN_ATTEMPT}"
           title="PrioCast ${ADDON_VERSION} / module ${MODULE_VERSION} (${short_sha})"
-          notes=$(printf 'Automated packages for commit `%s`.\n\nAssets are separate installable archives: the addon ZIP contains `PrioCast/`; the server module ZIP contains `mod-prio-cast/`.' "$COMMIT_SHA")
+          notes=$(printf 'Automated release from staging PR #%s, merge commit `%s`.\n\nAssets are separate installable archives: the addon ZIP contains `PrioCast/`; the server module ZIP contains `mod-prio-cast/`.' "$PR_NUMBER" "$COMMIT_SHA")
           gh release create "$tag" \
             "dist/$ADDON_ASSET" \
             "dist/$MODULE_ASSET" \
