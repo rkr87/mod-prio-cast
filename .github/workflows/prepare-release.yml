@@ -20,7 +20,8 @@ jobs:
     if: >-
       github.event.pull_request.base.ref == 'master' &&
       github.event.pull_request.head.ref == 'staging' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Check out the PR head
@@ -66,34 +67,52 @@ jobs:
           git fetch --no-tags origin master
           git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags origin "$BASE_SHA"
 
-      - name: Validate and prepare versions
+      - name: Prepare versions and commit to staging
         if: steps.intent.outputs.skip != 'true'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          RELEASE_KIND: ${{ steps.intent.outputs.kind }}
-        run: >-
-          python3 tools/prepare_release_versions.py
-          --base-ref "$BASE_SHA"
-          --head-ref "$HEAD_SHA"
-          --release-kind "$RELEASE_KIND"
-
-      - name: Commit prepared release metadata to staging
-        if: steps.intent.outputs.skip != 'true'
-        env:
           RELEASE_KIND: ${{ steps.intent.outputs.kind }}
         run: |
-          if git diff --quiet; then
-            echo "Release metadata already prepared; no commit needed."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md addon/PrioCast/PrioCast.toc addon/PrioCast/Init.lua addon/PrioCast/App/UseCases/ServerStatus.lua mod-prio-cast/src/PrioCastInternal.h
-          git commit -m "chore(release): prepare ${RELEASE_KIND} versions [skip ci]"
-          # If the developer pushes while this runs the push is rejected; retry
-          # once on top of the newest staging tip so the run converges.
-          git push origin HEAD:refs/heads/staging && exit 0
-          git fetch --no-tags origin staging
-          git rebase origin/staging || { git rebase --abort; echo "staging moved; re-label to retry"; exit 1; }
-          git push origin HEAD:refs/heads/staging
+          set -euo pipefail
+          summary=$(mktemp)
+
+          # Rebase onto the newest staging tip and retry, so a developer push
+          # that races this run converges here instead of needing a new run.
+          for attempt in 1 2 3; do
+            python3 tools/prepare_release_versions.py \
+              --base-ref "$BASE_SHA" --head-ref HEAD --release-kind "$RELEASE_KIND" | tee "$summary"
+
+            if git diff --quiet; then
+              echo "Release metadata already prepared; no commit needed."
+              break
+            fi
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md addon/PrioCast/PrioCast.toc addon/PrioCast/Init.lua \
+              addon/PrioCast/App/UseCases/ServerStatus.lua mod-prio-cast/src/PrioCastInternal.h
+            # [skip ci] is load-bearing: it stops this commit from triggering
+            # another run of this workflow, so one push produces one run.
+            git commit -m "chore(release): prepare ${RELEASE_KIND} versions [skip ci]"
+
+            if git push origin HEAD:refs/heads/staging 2>/dev/null; then
+              echo "Pushed prepared versions to staging."
+              break
+            fi
+
+            echo "::warning::staging advanced during this run; retrying on the new tip (attempt ${attempt}/3)"
+            git fetch --no-tags origin staging
+            git checkout --quiet --detach "$(git rev-parse origin/staging)"
+            if [ "$attempt" = 3 ]; then
+              echo "::error::staging kept moving; re-apply the label or push again to retry"
+              exit 1
+            fi
+          done
+
+          {
+            echo "## Release versions for this PR"
+            echo
+            echo '```'
+            cat "$summary"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
