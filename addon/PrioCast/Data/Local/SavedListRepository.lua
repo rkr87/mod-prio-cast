@@ -23,7 +23,7 @@ function GetListData(name, create)
 	local data = lists[name]
 	if type(data) ~= "table" then
 		if not create then return nil end
-		data = { rotation = "", icon = "INV_Misc_QuestionMark", syncIcon = "INV_Misc_QuestionMark", prefix = "", suffix = "" }
+		data = { rotation = "", icon = "INV_Misc_QuestionMark", syncIcon = "INV_Misc_QuestionMark", prefix = "", suffix = "", syncPrefix = "", syncSuffix = "" }
 		lists[name] = data
 	end
 	if type(data.rotation) ~= "string" then data.rotation = "" end
@@ -31,6 +31,8 @@ function GetListData(name, create)
 	if type(data.syncIcon) ~= "string" and type(data.syncIcon) ~= "number" then data.syncIcon = "INV_Misc_QuestionMark" end
 	if type(data.prefix) ~= "string" then data.prefix = "" end
 	if type(data.suffix) ~= "string" then data.suffix = "" end
+	if type(data.syncPrefix) ~= "string" then data.syncPrefix = "" end
+	if type(data.syncSuffix) ~= "string" then data.syncSuffix = "" end
 	if type(data.rows) ~= "table" then data.rows = nil end
 	return data
 end
