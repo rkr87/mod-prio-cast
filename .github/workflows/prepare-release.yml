@@ -1,0 +1,99 @@
+name: Prepare release versions
+
+on:
+  pull_request:
+    branches:
+      - master
+    types: [opened, reopened, synchronize, labeled]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: prepare-release-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Apply selected release version to staging PR
+    if: >-
+      github.event.pull_request.base.ref == 'master' &&
+      github.event.pull_request.head.ref == 'staging' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Select release intent
+        id: intent
+        env:
+          EVENT_PATH: ${{ github.event_path }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ["EVENT_PATH"]).read_text(encoding="utf-8"))
+          labels = {item["name"] for item in event["pull_request"].get("labels", [])}
+          intents = labels.intersection({"release:patch", "release:minor", "release:major", "release:none"})
+          if not intents:
+              print("No release intent label yet; add exactly one of release:patch, release:minor, release:major, release:none.")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("skip=true\n")
+              sys.exit(0)
+          if len(intents) != 1:
+              raise SystemExit(f"Choose exactly one release intent label; found {sorted(intents)}")
+          kind = next(iter(intents)).split(":", 1)[1]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"kind={kind}\n")
+          print(f"Selected release intent: {kind}")
+          PY
+
+      - name: Fetch master base
+        if: steps.intent.outputs.skip != 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # The base commit must exist locally because version preparation
+          # compares the PR head against master's metadata.
+          git fetch --no-tags origin master
+          git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags origin "$BASE_SHA"
+
+      - name: Validate and prepare versions
+        if: steps.intent.outputs.skip != 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RELEASE_KIND: ${{ steps.intent.outputs.kind }}
+        run: >-
+          python3 tools/prepare_release_versions.py
+          --base-ref "$BASE_SHA"
+          --head-ref "$HEAD_SHA"
+          --release-kind "$RELEASE_KIND"
+
+      - name: Commit prepared release metadata to staging
+        if: steps.intent.outputs.skip != 'true'
+        env:
+          RELEASE_KIND: ${{ steps.intent.outputs.kind }}
+        run: |
+          if git diff --quiet; then
+            echo "Release metadata already prepared; no commit needed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md addon/PrioCast/PrioCast.toc addon/PrioCast/Init.lua addon/PrioCast/App/UseCases/ServerStatus.lua mod-prio-cast/src/PrioCastInternal.h
+          git commit -m "chore(release): prepare ${RELEASE_KIND} versions [skip ci]"
+          # If the developer pushes while this runs the push is rejected; retry
+          # once on top of the newest staging tip so the run converges.
+          git push origin HEAD:refs/heads/staging && exit 0
+          git fetch --no-tags origin staging
+          git rebase origin/staging || { git rebase --abort; echo "staging moved; re-label to retry"; exit 1; }
+          git push origin HEAD:refs/heads/staging
