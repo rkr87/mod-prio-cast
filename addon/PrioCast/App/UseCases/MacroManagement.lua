@@ -4,15 +4,21 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
-function GetMacroEditorAffixBudget() return math.max(0, 255 - #TRIGGER_MACRO_COMMAND - 2) end
+function GetMacroEditorAffixBudget() return math.max(0, 255 - #(TRIGGER_MACRO_COMMAND or "") - 2) end
+function GetListSyncMacroAffixBudget(name)
+	local command = "/pclist use " .. tostring(name or "")
+	return math.max(0, 255 - #command - 2)
+end
 function GetSavedListMacroSettings(name)
 	local data = ApplicationPorts.lists.get(name, true)
-	return { icon = data.icon, syncIcon = data.syncIcon, prefix = data.prefix, suffix = data.suffix }
+	return { icon = data.icon, syncIcon = data.syncIcon, prefix = data.prefix, suffix = data.suffix,
+		syncPrefix = data.syncPrefix, syncSuffix = data.syncSuffix }
 end
 function SaveListMacroSettings(name, settings)
 	local data = ApplicationPorts.lists.get(name, true)
 	data.icon, data.syncIcon = settings.icon, settings.syncIcon
 	data.prefix, data.suffix = settings.prefix, settings.suffix
+	data.syncPrefix, data.syncSuffix = settings.syncPrefix or "", settings.syncSuffix or ""
 	NotifySavedListsChanged()
 	return true
 end
@@ -36,8 +42,10 @@ function ApplyDefaultTriggerMacro(...) return ReportMacroResult(ApplicationPorts
 function ApplyListTriggerMacro(name) return ReportMacroResult(ApplicationPorts.triggerMacro.applyForList(name)) end
 function EnsureDefaultTriggerMacro() return ReportMacroResult(ApplicationPorts.triggerMacro.ensureDefault()) end
 function ApplyQueuedTriggerMacro() return ReportMacroResult(ApplicationPorts.triggerMacro.applyQueued()) end
-function CreateSyncMacroForList(name, icon)
+function CreateSyncMacroForList(name, icon, syncPrefix, syncSuffix)
 	local data = ApplicationPorts.lists.get(name, true)
-	data.syncIcon = icon
+	data.syncIcon = icon or data.syncIcon
+	if syncPrefix ~= nil then data.syncPrefix = syncPrefix end
+	if syncSuffix ~= nil then data.syncSuffix = syncSuffix end
 	return ApplicationPorts.listMacros.create(name)
 end

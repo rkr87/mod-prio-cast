@@ -190,7 +190,7 @@ function DuplicateSavedList(sourceName, name)
 	if ApplicationPorts.lists.count() >= MAX_LISTS then return false, "list-limit" end
 	local old = ApplicationPorts.lists.get(sourceName)
 	if not old then return false, "source-missing" end
-	lists[name] = { rotation = old.rotation, rows = CopyRotationRows(old.rows or ParseRotationText(old.rotation)), icon = old.icon, syncIcon = old.syncIcon, prefix = old.prefix, suffix = old.suffix }
+	lists[name] = { rotation = old.rotation, rows = CopyRotationRows(old.rows or ParseRotationText(old.rotation)), icon = old.icon, syncIcon = old.syncIcon, prefix = old.prefix, suffix = old.suffix, syncPrefix = old.syncPrefix, syncSuffix = old.syncSuffix }
 	NotifySavedListsChanged()
 	return true
 end
@@ -278,6 +278,7 @@ function SetSavedListMacroSettings(name, settings)
 	local data = ApplicationPorts.lists.get(name, true)
 	data.icon, data.syncIcon = settings.icon, settings.syncIcon
 	data.prefix, data.suffix = settings.prefix, settings.suffix
+	data.syncPrefix, data.syncSuffix = settings.syncPrefix or "", settings.syncSuffix or ""
 	NotifySavedListsChanged()
 	return true
 end

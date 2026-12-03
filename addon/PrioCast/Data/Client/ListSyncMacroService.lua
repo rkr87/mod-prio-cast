@@ -4,12 +4,20 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
+function ListSyncMacroBody(listName, prefix, suffix)
+	local command = "/pclist use " .. tostring(listName or "")
+	prefix, suffix = tostring(prefix or ""), tostring(suffix or "")
+	if prefix == "" and suffix == "" then return command end
+	return prefix .. "\n" .. command .. "\n" .. suffix
+end
+
 function CreateListSyncMacro(listName)
 	if WoWMacroAPI.inCombatLockdown and WoWMacroAPI.inCombatLockdown() then return false, "leave combat before creating a macro" end
 	if not WoWMacroAPI.createMacro or not WoWMacroAPI.getMacroInfo or not WoWMacroAPI.getNumMacros then return false, "macro API unavailable" end
 	local meta = GetListData(listName)
 	if not meta or meta.rotation == "" then return false, "saved list no longer exists" end
-	local body = "/pclist use " .. listName
+	local body = ListSyncMacroBody(listName, meta.syncPrefix, meta.syncSuffix)
+	if #body > 255 then return false, "sync macro text exceeds WoW's 255-character macro limit" end
 	local escapedName = listName:gsub("([^%w_])", "%%%1")
 	local function IsThisListsUseMacro(macroText)
 		macroText = tostring(macroText or ""):gsub("\r", "")

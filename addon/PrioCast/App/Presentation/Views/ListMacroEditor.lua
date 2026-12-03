@@ -6,9 +6,10 @@ setfenv(1, ns)
 
 -- List-specific macro editing and icon selection live outside the list-row view.
 function CreateListMacroEditor()
-	local macroPanel, macroIconBox, macroSyncIconBox, macroPrefixBox, macroSuffixBox, macroCountLabel
-	local macroPrefixScroll, macroSuffixScroll, macroPrefixContent, macroSuffixContent
-	local macroPrefixViewport, macroSuffixViewport
+	local macroPanel, macroIconBox, macroSyncIconBox, macroPrefixBox, macroSuffixBox, macroSyncPrefixBox, macroSyncSuffixBox, macroCountLabel, syncMacroCountLabel
+	local macroPrefixScroll, macroSuffixScroll, macroSyncPrefixScroll, macroSyncSuffixScroll
+	local macroPrefixContent, macroSuffixContent, macroSyncPrefixContent, macroSyncSuffixContent
+	local macroPrefixViewport, macroSuffixViewport, macroSyncPrefixViewport, macroSyncSuffixViewport
 	local macroIconPickerTarget
 	local editingMacroList
 	local function UpdateAffixScroll(box, scroll, content)
@@ -24,12 +25,18 @@ function CreateListMacroEditor()
 		if not macroPanel then return end
 		local prefix = macroPrefixBox:GetText() or ""
 		local suffix = macroSuffixBox:GetText() or ""
+		local syncPrefix = macroSyncPrefixBox:GetText() or ""
+		local syncSuffix = macroSyncSuffixBox:GetText() or ""
 		UpdateAffixScroll(macroPrefixBox, macroPrefixScroll, macroPrefixContent)
 		UpdateAffixScroll(macroSuffixBox, macroSuffixScroll, macroSuffixContent)
-		local count = #prefix + #suffix
-		local budget = GetMacroEditorAffixBudget()
+		UpdateAffixScroll(macroSyncPrefixBox, macroSyncPrefixScroll, macroSyncPrefixContent)
+		UpdateAffixScroll(macroSyncSuffixBox, macroSyncSuffixScroll, macroSyncSuffixContent)
+		local count, budget = #prefix + #suffix, GetMacroEditorAffixBudget()
 		macroCountLabel:SetText(PrioCastLocalise("UI_PREFIX_SUFFIX_CHARACTERS", { used = count, maximum = budget }))
 		if count > budget then macroCountLabel:SetTextColor(THEME.error[1], THEME.error[2], THEME.error[3]) else macroCountLabel:SetTextColor(THEME.muted[1], THEME.muted[2], THEME.muted[3]) end
+		local syncCount, syncBudget = #syncPrefix + #syncSuffix, GetListSyncMacroAffixBudget(editingMacroList)
+		syncMacroCountLabel:SetText(PrioCastLocalise("UI_PREFIX_SUFFIX_CHARACTERS", { used = syncCount, maximum = syncBudget }))
+		if syncCount > syncBudget then syncMacroCountLabel:SetTextColor(THEME.error[1], THEME.error[2], THEME.error[3]) else syncMacroCountLabel:SetTextColor(THEME.muted[1], THEME.muted[2], THEME.muted[3]) end
 		macroPanel.preview:SetTexture(MacroIcon(macroIconBox:GetText()))
 		if macroPanel.syncPreview then macroPanel.syncPreview:SetTexture(MacroIcon(macroSyncIconBox:GetText())) end
 	end
@@ -119,30 +126,34 @@ function CreateListMacroEditor()
 			syncIconPick:SetSize(74, 24); syncIconPick:SetPoint("TOPLEFT", 456, -96); syncIconPick:SetText(L.UI_CHOOSE)
 			syncIconPick:SetScript("OnClick", CreateOpenMacroIconPickerAction(OpenMacroIconPicker, macroSyncIconBox))
 			UI.SetTooltip(syncIconPick, L.UI_CHOOSE_LIST_SYNC_MACRO_ICON, L.UI_LIST_SYNC_ICON_TOOLTIP)
-			local prefixLabel = macroPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-			prefixLabel:SetPoint("TOPLEFT", 18, -140); prefixLabel:SetText(L.UI_ROTATION_MACRO_PREFIX_OPTIONAL); UI.ThemeFont(prefixLabel, 14, true); prefixLabel:SetTextColor(THEME.accent[1], THEME.accent[2], THEME.accent[3])
-			macroPrefixViewport = UI.CreateFrame("Frame", "PrioCastMacroPrefixViewport", macroPanel)
-			macroPrefixViewport:SetSize(524, 110); macroPrefixViewport:SetPoint("TOPLEFT", 18, -162); UI.StylePanel(macroPrefixViewport, 1)
-			macroPrefixScroll = UI.CreateScrollFrame(macroPrefixViewport, "PrioCastMacroPrefixScroll", 16)
-			macroPrefixScroll:SetSize(518, 104); macroPrefixScroll:SetPoint("TOPLEFT", 3, -3)
-			macroPrefixContent = UI.CreateFrame("Frame", nil, macroPrefixScroll); macroPrefixContent:SetSize(494, 104); UI.SetScrollChild(macroPrefixScroll, macroPrefixContent, 16)
-			macroPrefixBox = UI.CreateFrame("EditBox", "PrioCastMacroPrefixInput", macroPrefixContent)
-			macroPrefixBox:SetSize(494, 104); macroPrefixBox:SetPoint("TOPLEFT", 0, 0); macroPrefixBox:SetAutoFocus(false); macroPrefixBox:SetMultiLine(true); macroPrefixBox:SetMaxLetters(255); UI.ThemeFont(macroPrefixBox, 14, false); if macroPrefixBox.SetTextColor then macroPrefixBox:SetTextColor(THEME.text[1], THEME.text[2], THEME.text[3]) end; if macroPrefixBox.SetTextInsets then macroPrefixBox:SetTextInsets(6, 6, 2, 2) end
-			local suffixLabel = macroPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-			suffixLabel:SetPoint("TOPLEFT", 18, -284); suffixLabel:SetText(L.UI_MACRO_SUFFIX_OPTIONAL); UI.ThemeFont(suffixLabel, 14, true); suffixLabel:SetTextColor(THEME.accent[1], THEME.accent[2], THEME.accent[3])
-			macroSuffixViewport = UI.CreateFrame("Frame", "PrioCastMacroSuffixViewport", macroPanel)
-			macroSuffixViewport:SetSize(524, 110); macroSuffixViewport:SetPoint("TOPLEFT", 18, -306); UI.StylePanel(macroSuffixViewport, 1)
-			macroSuffixScroll = UI.CreateScrollFrame(macroSuffixViewport, "PrioCastMacroSuffixScroll", 16)
-			macroSuffixScroll:SetSize(518, 104); macroSuffixScroll:SetPoint("TOPLEFT", 3, -3)
-			macroSuffixContent = UI.CreateFrame("Frame", nil, macroSuffixScroll); macroSuffixContent:SetSize(494, 104); UI.SetScrollChild(macroSuffixScroll, macroSuffixContent, 16)
-			macroSuffixBox = UI.CreateFrame("EditBox", "PrioCastMacroSuffixInput", macroSuffixContent)
-			macroSuffixBox:SetSize(494, 104); macroSuffixBox:SetPoint("TOPLEFT", 0, 0); macroSuffixBox:SetAutoFocus(false); macroSuffixBox:SetMultiLine(true); macroSuffixBox:SetMaxLetters(255); UI.ThemeFont(macroSuffixBox, 14, false); if macroSuffixBox.SetTextColor then macroSuffixBox:SetTextColor(THEME.text[1], THEME.text[2], THEME.text[3]) end; if macroSuffixBox.SetTextInsets then macroSuffixBox:SetTextInsets(6, 6, 2, 2) end
+			local function CreateAffixField(prefix, labelText, x, y)
+				local label = macroPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+				label:SetPoint("TOPLEFT", x, y); label:SetText(labelText); UI.ThemeFont(label, 14, true); label:SetTextColor(THEME.accent[1], THEME.accent[2], THEME.accent[3])
+				local viewport = UI.CreateFrame("Frame", "PrioCast" .. prefix .. "Viewport", macroPanel)
+				viewport:SetSize(254, 110); viewport:SetPoint("TOPLEFT", x, y - 22); UI.StylePanel(viewport, 1)
+				local scroll = UI.CreateScrollFrame(viewport, "PrioCast" .. prefix .. "Scroll", 16)
+				scroll:SetSize(248, 104); scroll:SetPoint("TOPLEFT", 3, -3)
+				local content = UI.CreateFrame("Frame", nil, scroll); content:SetSize(224, 104); UI.SetScrollChild(scroll, content, 16)
+				local box = UI.CreateFrame("EditBox", "PrioCast" .. prefix .. "Input", content)
+				box:SetSize(224, 104); box:SetPoint("TOPLEFT", 0, 0); box:SetAutoFocus(false); box:SetMultiLine(true); box:SetMaxLetters(255); UI.ThemeFont(box, 14, false)
+				if box.SetTextColor then box:SetTextColor(THEME.text[1], THEME.text[2], THEME.text[3]) end
+				if box.SetTextInsets then box:SetTextInsets(6, 6, 2, 2) end
+				return box, scroll, content, viewport
+			end
+			macroPrefixBox, macroPrefixScroll, macroPrefixContent, macroPrefixViewport = CreateAffixField("MacroPrefix", L.UI_ROTATION_MACRO_PREFIX_OPTIONAL, 18, -140)
+			macroSyncPrefixBox, macroSyncPrefixScroll, macroSyncPrefixContent, macroSyncPrefixViewport = CreateAffixField("SyncMacroPrefix", L.UI_SYNC_MACRO_PREFIX_OPTIONAL, 288, -140)
+			macroSuffixBox, macroSuffixScroll, macroSuffixContent, macroSuffixViewport = CreateAffixField("MacroSuffix", L.UI_MACRO_SUFFIX_OPTIONAL, 18, -284)
+			macroSyncSuffixBox, macroSyncSuffixScroll, macroSyncSuffixContent, macroSyncSuffixViewport = CreateAffixField("SyncMacroSuffix", L.UI_SYNC_MACRO_SUFFIX_OPTIONAL, 288, -284)
 			macroIconBox:SetScript("OnEscapePressed", CloseModalOnEscapeAction)
 			macroSyncIconBox:SetScript("OnEscapePressed", CloseModalOnEscapeAction)
 			macroPrefixBox:SetScript("OnEscapePressed", CloseModalOnEscapeAction)
 			macroSuffixBox:SetScript("OnEscapePressed", CloseModalOnEscapeAction)
+			macroSyncPrefixBox:SetScript("OnEscapePressed", CloseModalOnEscapeAction)
+			macroSyncSuffixBox:SetScript("OnEscapePressed", CloseModalOnEscapeAction)
 			macroCountLabel = macroPanel:CreateFontString("PrioCastMacroCountLabel", "OVERLAY", "GameFontNormalSmall")
 			macroCountLabel:SetPoint("TOPLEFT", 18, -426); UI.ThemeFont(macroCountLabel, 12, false)
+			syncMacroCountLabel = macroPanel:CreateFontString("PrioCastSyncMacroCountLabel", "OVERLAY", "GameFontNormalSmall")
+			syncMacroCountLabel:SetPoint("TOPLEFT", 288, -426); UI.ThemeFont(syncMacroCountLabel, 12, false)
 			local info = macroPanel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 			info:SetPoint("TOPLEFT", 18, -450); info:SetWidth(524); info:SetJustifyH("LEFT")
 			info:SetText(L.UI_ROTATION_MACRO_SETTINGS_HELP); UI.ThemeFont(info, 12, false); info:SetTextColor(THEME.white[1], THEME.white[2], THEME.white[3])
@@ -154,14 +165,15 @@ function CreateListMacroEditor()
 			local makeSync = UI.CreateButton(macroPanel, "PrioCastMakeSyncMacroButton")
 			makeSync:SetSize(120, 26); makeSync:SetPoint("BOTTOMRIGHT", macroPanel, "BOTTOMRIGHT", -18, 16); makeSync:SetText(L.UI_CREATE_SYNC_MACRO)
 			UI.SetTooltip(makeSync, L.UI_MAKE_LIST_SYNC_MACRO, L.UI_CREATE_OR_UPDATE_THE_MACRO_FOR)
-			makeSync:SetScript("OnClick", CreateMakeListSyncMacroAction(macroPanel, macroSyncIconBox, UpdateMacroEditor))
+			makeSync:SetScript("OnClick", CreateMakeListSyncMacroAction(macroPanel, macroIconBox, macroSyncIconBox, macroPrefixBox, macroSuffixBox, macroSyncPrefixBox, macroSyncSuffixBox, UpdateMacroEditor))
 			macroPanel.makeSyncButton = makeSync
 			local close = UI.CreateFlatCloseButton(macroPanel, "PrioCastMacroPanelCloseButton")
 			close:SetScript("OnClick", CreateCloseListMacroEditorAction(macroPanel, HideMacroIconPicker))
 			macroIconBox:SetScript("OnTextChanged", UpdateMacroEditor)
 			macroSyncIconBox:SetScript("OnTextChanged", UpdateMacroEditor)
 			macroPrefixBox:SetScript("OnTextChanged", UpdateMacroEditor); macroSuffixBox:SetScript("OnTextChanged", UpdateMacroEditor)
-			save:SetScript("OnClick", CreateSaveListMacroSettingsAction(macroPanel, macroIconBox, macroSyncIconBox, macroPrefixBox, macroSuffixBox, HideMacroIconPicker, UpdateMacroEditor))
+			macroSyncPrefixBox:SetScript("OnTextChanged", UpdateMacroEditor); macroSyncSuffixBox:SetScript("OnTextChanged", UpdateMacroEditor)
+			save:SetScript("OnClick", CreateSaveListMacroSettingsAction(macroPanel, macroIconBox, macroSyncIconBox, macroPrefixBox, macroSuffixBox, macroSyncPrefixBox, macroSyncSuffixBox, HideMacroIconPicker, UpdateMacroEditor))
 			cancel:SetScript("OnClick", CreateCloseListMacroEditorAction(macroPanel, HideMacroIconPicker))
 		end
 		local picker = _G.PrioCastMacroIconPicker
@@ -173,6 +185,7 @@ function CreateListMacroEditor()
 		macroIconBox:SetText(GetMacroIconFilename(meta.icon or QUESTION_ICON))
 		macroSyncIconBox:SetText(GetMacroIconFilename(meta.syncIcon or QUESTION_ICON))
 		macroPrefixBox:SetText(meta.prefix or ""); macroSuffixBox:SetText(meta.suffix or "")
+		macroSyncPrefixBox:SetText(meta.syncPrefix or ""); macroSyncSuffixBox:SetText(meta.syncSuffix or "")
 		UpdateMacroEditor()
 		macroPanel:ClearAllPoints(); macroPanel:SetPoint("CENTER", cfgFrame, "CENTER", 0, 0); macroPanel:Show()
 	end

@@ -40,7 +40,7 @@ The trigger design was inspired by **[mod-rotation](https://github.com/Maddnes95
 
 ### Build, save, and run a rotation
 
-1. In ***Rotation***, add spells in priority order. Use the spell picker, optional per-row **Conditions**, and a target override if needed. Unknown spells can remain disabled in local lists; only eligible rows are synced.
+1. In **Rotation**, add spells in priority order. Use the spell picker, optional per-row **Conditions**, and a target override if needed. Unknown spells can remain disabled in local lists; only eligible rows are synced.
 2. Save the rotation as a named list, then use **Lists → Sync** to send it to the server for this character. Sync is available only while you know the realm's configured trigger spell; without it, rotations can still be built and saved locally.
 3. Put the character's **PrioCast** trigger macro on the action bar and press it to evaluate the synced rotation.
 
@@ -119,4 +119,4 @@ The addon and server must use the same protocol to communicate. Addon release nu
 
 | Protocol | Latest server release | Latest addon release | Status |
 | --- | --- | --- | --- |
-| 1 | 1.0.10 | 1.0.5 | Current |
+| 1 | 1.0.11 | 1.0.6 | Current |

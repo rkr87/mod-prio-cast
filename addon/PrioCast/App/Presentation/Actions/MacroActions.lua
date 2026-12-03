@@ -11,24 +11,34 @@ function CreateChooseMacroIconAction(texture, refreshEditor, picker)
 		refreshEditor(); picker:Hide()
 	end
 end
-function CreateMakeListSyncMacroAction(panel, syncIconBox, refreshEditor)
+function CreateMakeListSyncMacroAction(panel, iconBox, syncIconBox, prefixBox, suffixBox, syncPrefixBox, syncSuffixBox, refreshEditor)
 	return function()
 		local listName = panel._pcEditingList
 		if not listName then return end
-		local icon = TrimText(syncIconBox:GetText() or "")
-		local ok, why = CreateSyncMacroForList(listName, icon ~= "" and icon or QUESTION_ICON)
+		local prefix, suffix = prefixBox:GetText() or "", suffixBox:GetText() or ""
+		local syncPrefix, syncSuffix = syncPrefixBox:GetText() or "", syncSuffixBox:GetText() or ""
+		if #prefix + #suffix > GetMacroEditorAffixBudget() then AddonLog("error", L.UI_MACRO_PREFIX_AND_SUFFIX_EXCEED_THE); return end
+		if #syncPrefix + #syncSuffix > GetListSyncMacroAffixBudget(listName) then AddonLog("error", L.UI_SYNC_MACRO_PREFIX_AND_SUFFIX_EXCEED_THE); return end
+		local icon = TrimText(iconBox:GetText()); if icon == "" then icon = QUESTION_ICON end
+		local syncIcon = TrimText(syncIconBox:GetText()); if syncIcon == "" then syncIcon = QUESTION_ICON end
+		SaveListMacroSettings(listName, { icon = icon, syncIcon = syncIcon, prefix = prefix, suffix = suffix,
+			syncPrefix = syncPrefix, syncSuffix = syncSuffix })
+		local ok, why = CreateSyncMacroForList(listName, syncIcon, syncPrefix, syncSuffix)
 		if ok then refreshEditor(); AddonLog("info", PrioCastLocalise("UI_MACRO_CREATED_OR_UPDATED", { result = tostring(why), name = listName }))
 		else AddonLog("error", PrioCastLocalise("UI_LIST_SYNC_MACRO_CREATE_FAILED", { reason = tostring(why) })) end
 	end
 end
-function CreateSaveListMacroSettingsAction(panel, iconBox, syncIconBox, prefixBox, suffixBox, hidePicker, refreshEditor)
+function CreateSaveListMacroSettingsAction(panel, iconBox, syncIconBox, prefixBox, suffixBox, syncPrefixBox, syncSuffixBox, hidePicker, refreshEditor)
 	return function()
 		local prefix, suffix = prefixBox:GetText() or "", suffixBox:GetText() or ""
+		local syncPrefix, syncSuffix = syncPrefixBox:GetText() or "", syncSuffixBox:GetText() or ""
+		local listName = panel._pcEditingList
 		if #prefix + #suffix > GetMacroEditorAffixBudget() then AddonLog("error", L.UI_MACRO_PREFIX_AND_SUFFIX_EXCEED_THE); return end
+		if #syncPrefix + #syncSuffix > GetListSyncMacroAffixBudget(listName) then AddonLog("error", L.UI_SYNC_MACRO_PREFIX_AND_SUFFIX_EXCEED_THE); return end
 		local icon = TrimText(iconBox:GetText()); if icon == "" then icon = QUESTION_ICON end
 		local syncIcon = TrimText(syncIconBox:GetText()); if syncIcon == "" then syncIcon = QUESTION_ICON end
-		local listName = panel._pcEditingList
-		SaveListMacroSettings(listName, { icon = icon, syncIcon = syncIcon, prefix = prefix, suffix = suffix })
+		SaveListMacroSettings(listName, { icon = icon, syncIcon = syncIcon, prefix = prefix, suffix = suffix,
+			syncPrefix = syncPrefix, syncSuffix = syncSuffix })
 		hidePicker(); panel:Hide(); AddonLog("info", PrioCastLocalise("UI_MACRO_SETTINGS_SAVED", { name = listName }))
 	end
 end
