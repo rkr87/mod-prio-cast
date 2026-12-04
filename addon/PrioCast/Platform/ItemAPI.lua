@@ -40,13 +40,17 @@ local callCompanion = BindWoWGlobal("CallCompanion")
 local EQUIPMENT_SLOTS = {}
 for slot = 0, 19 do EQUIPMENT_SLOTS[#EQUIPMENT_SLOTS + 1] = slot end
 
--- GetItemSpell returns the item's on-use spell, or nil for a plain stat/armour
--- piece. That is the only reliable "can this be used?" signal on 3.3.5.
-local function onUseSpell(itemId)
-	if not getItemSpell then return nil end
-	local ok, _, spellId = pcall(getItemSpell, itemId)
-	if not ok then return nil end
-	return tonumber(spellId)
+-- GetItemSpell returns the item's on-use spell name and id, or nothing for a
+-- plain stat/armour piece. Returns (spellId, usable).
+local function itemUseInfo(itemId)
+	if not getItemSpell then return nil, nil end
+	local ok, name, spellId = pcall(getItemSpell, itemId)
+	if not ok then return nil, nil end
+	local id = tonumber(spellId)
+	if id and id > 0 then return id, true end
+	-- Some client builds return only the spell name for a usable item.
+	if type(name) == "string" and name ~= "" then return nil, true end
+	return nil, false
 end
 
 -- "item:6948:0:0:0:0:0:0:0" / "|cff..|Hitem:6948:...|h[Name]|h|r" -> 6948, Name
@@ -65,7 +69,28 @@ local function itemDetails(id, fallbackName)
 		local ok, rawName, _, _, _, _, _, _, _, _, rawIcon = pcall(getItemInfo, id)
 		if ok then name, icon = rawName, rawIcon end
 	end
-	return { id = id, name = name or fallbackName, icon = icon, spellId = onUseSpell(id) }
+	local spellId, usable = itemUseInfo(id)
+	return { id = id, name = name or fallbackName, icon = icon, spellId = spellId, usable = usable }
+end
+
+-- If GetItemSpell never answers for anything, it is unavailable or the item
+-- cache is cold. Showing every item beats showing an empty list, so the scan
+-- records that and the filter steps aside.
+local function keepUsable(scan)
+	if not getItemSpell then return scan end
+	for _, item in ipairs(scan) do
+		if item.usable then return scan, true end
+	end
+	return scan, false
+end
+local function filterUsable(all)
+	local _, apiWorks = keepUsable(all)
+	if not apiWorks then return all end
+	local kept = {}
+	for _, item in ipairs(all) do
+		if item.usable then kept[#kept + 1] = item end
+	end
+	return kept
 end
 
 local function buildEquipped()
@@ -76,14 +101,11 @@ local function buildEquipped()
 		if id and not seen[id] then
 			seen[id] = true
 			local details = itemDetails(id, linkedName)
-			-- A worn item with no on-use spell is gear, not an action.
-			if details.spellId or not getItemSpell then
-				details.slot = slot
-				results[#results + 1] = details
-			end
+			details.slot = slot
+			results[#results + 1] = details
 		end
 	end
-	return results
+	return filterUsable(results)
 end
 
 local function buildBags()
@@ -101,14 +123,12 @@ local function buildBags()
 			if id and not seen[id] then
 				seen[id] = true
 				local details = itemDetails(id, linkedName)
-				-- Skip reagents, trade goods and other unusable clutter.
-				if details.spellId or not getItemSpell then
-					details.bag, details.slot = bag, slot
-					results[#results + 1] = details
-				end
+				details.bag, details.slot = bag, slot
+				results[#results + 1] = details
 			end
 		end
 	end
+	results = filterUsable(results)
 	table.sort(results, function(a, b)
 		return tostring(a.name or ""):lower() < tostring(b.name or ""):lower()
 	end)
