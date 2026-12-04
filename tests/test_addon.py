@@ -339,6 +339,43 @@ function GetSpellInfo(id)
     if not e then return nil end
     return e[1], e[2], "Interface\\Icons\\" .. tostring(id)
 end
+
+-- items and vanity companions
+__equippedItems = { [13] = 6948, [2] = 42643 }
+__bagItems = { [0] = { [1] = 5512, [2] = 5512, [3] = 40483, [4] = 5513, [5] = 6948 } }
+__companions = { CRITTER = { { name = "Worg Pup", icon = "Interface\\Icons\\WorgPup", spellId = 15999 } }, MOUNT = { { name = "Swift Zhevra", icon = "Interface\\Icons\\Zhevra", spellId = 47013 } } }
+ITEM_NAMES = { [6948] = "Hearthstone", [5512] = "Healthstone", [40483] = "Gnomish Lightning Generator", [5513] = "Mana Agate", [42643] = "Titanium Earthguard Chain" }
+ITEM_ICONS = { [6948] = "Interface\\Icons\\INV_Misc_Rune_01", [5512] = "Interface\\Icons\\INV_Stone_04", [40483] = "Interface\\Icons\\INV_Gizmo_02", [42643] = "Interface\\Icons\\INV_Jewelcrafting_Titanium" }
+function GetItemInfo(itemId)
+    local id = tonumber(itemId)
+    if not ITEM_NAMES[id] then return nil end
+    return ITEM_NAMES[id], "|cffffffff|Hitem:" .. id .. ":0:0:0:0:0:0:0|h[" .. ITEM_NAMES[id] .. "]|h|r",
+        1, 1, 1, "Consumable", "Consumable", 1, "", ITEM_ICONS[id] or "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+function GetInventoryItemLink(unit, slot)
+    if unit ~= "player" then return nil end
+    local id = __equippedItems[slot]
+    if not id then return nil end
+    return "|cffffffff|Hitem:" .. id .. ":0:0:0:0:0:0:0|h[" .. ITEM_NAMES[id] .. "]|h|r"
+end
+ITEM_ON_USE = { [6948] = 8690, [5512] = 6262, [40483] = 67826, [42643] = 67670 }
+function GetItemSpell(itemId) local spellId = ITEM_ON_USE[tonumber(itemId)]; if not spellId then return nil end
+    return "On Use", spellId end
+function GetContainerNumSlots(bag) local contents = __bagItems[bag]; if not contents then return 0 end
+    local max = 0; for slot in pairs(contents) do if slot > max then max = slot end end; return max end
+function GetContainerItemLink(bag, slot)
+    local contents = __bagItems[bag]
+    local id = contents and contents[slot]
+    if not id then return nil end
+    return "|cffffffff|Hitem:" .. id .. ":0:0:0:0:0:0:0|h[" .. ITEM_NAMES[id] .. "]|h|r"
+end
+function GetNumCompanions(kind) local list = __companions[kind]; return list and #list or 0 end
+function GetCompanionInfo(kind, index)
+    local info = __companions[kind] and __companions[kind][index]
+    if not info then return nil end
+    return info.name, info.icon, info.spellId, false
+end
+function CallCompanion(kind, index) captured.companionCalls = captured.companionCalls or {}; table.insert(captured.companionCalls, { kind, index }); return true end
 """)
 
 # ---------------- load the addon through the actual WoW manifests ----------------
@@ -3298,6 +3335,91 @@ invalid_list_tooltip = " ".join(str(x) for x in lua.globals().GameTooltip.lines.
 check("saved-list tooltip marks invalid-condition explanation and affected atom red",
       private_namespace["L"]["UI_LIST_INVALID_CONDITIONS_TOOLTIP"] in invalid_list_tooltip
       and private_namespace["ThemeColourMarkup"]("error", "nonsense") in invalid_list_tooltip)
+
+# --- item and companion picker rows (protocol 2) ---
+lua.execute('''
+__pickerEquipped = PrioCastTestHooks.itemPickerEquipped()
+__pickerBags = PrioCastTestHooks.itemPickerBags()
+__pickerCompanions = PrioCastTestHooks.itemPickerCompanions()
+__equippedIds = {}
+for _, item in ipairs(PrioCastTestHooks.itemPickerEquipped()) do __equippedIds[item.id] = item.slot end
+__bagCount = #PrioCastTestHooks.itemPickerBags()
+__bagHasAll = {}
+for _, item in ipairs(PrioCastTestHooks.itemPickerBags()) do __bagHasAll[item.id] = true end
+__equippedRowToken = PrioCastTestHooks.itemRowToken(6948)
+__bagItemTokenRejected = PrioCastTestHooks.itemRowToken(0)
+__parsedItemToken = PrioCastTestHooks.parseItemRowToken("item:6948")
+__plainSpellNotItemRow = PrioCastTestHooks.parseItemRowToken("Mortal Strike")
+''')
+check("item picker lists equipped items from every slot, not just trinkets",
+      lua.eval('__equippedIds[6948] == 13 and __equippedIds[42643] == 2') == True
+      and lua.eval('#PrioCastTestHooks.itemPickerEquipped() == 2') == True)
+check("item picker lists on-use bag items and hides unusable clutter",
+      lua.eval('__bagHasAll[5512] == true and __bagHasAll[40483] == true') == True
+      and lua.eval('__bagHasAll[5513] == nil and __bagCount == 2') == True)
+check("a spare copy of a worn item is not offered twice",
+      lua.eval('__bagHasAll[6948] == nil') == True)
+check("companion picker lists only vanity pets and mounts",
+      lua.eval('__pickerCompanions[1].kind == "CRITTER" and __pickerCompanions[1].name == "Worg Pup"') == True
+      and lua.eval('__pickerCompanions[2].kind == "MOUNT" and __pickerCompanions[2].name == "Swift Zhevra"') == True
+      and lua.eval('#__pickerCompanions == 2') == True
+      and lua.eval('__pickerCompanions[1].spellId == 15999 and __pickerCompanions[2].spellId == 47013') == True)
+check("item rows use an item: token and never a spell id",
+      lua.eval('__equippedRowToken == "item:6948"') == True
+      and lua.eval('__bagItemTokenRejected == nil') == True
+      and lua.eval('__parsedItemToken == 6948') == True
+      and lua.eval('__plainSpellNotItemRow == nil') == True)
+
+lua.execute('''
+PrioCastTestHooks.resetRows()
+local payload = PrioCastTestHooks.buildPayload("[isequipped:#6948] item:6948|item:5512|Mortal Strike")
+__itemPayload = tostring(payload or "")
+-- a plain spell row in the same payload must still resolve to a spell id
+__itemPayloadSpellTail = __itemPayload:match("~(%d+)$")
+__itemWire = PrioCastTestHooks.serialiseRows({
+  { spell = "item:6948", conditions = "", target = "", enabled = true },
+  { spell = "item:5512", conditions = "isequipped:#6948", target = "", enabled = true },
+}, "default", false)
+__itemKnownEquipped = PrioCastTestHooks.isItemRowKnown(6948)
+__itemKnownAbsent = PrioCastTestHooks.isItemRowKnown(5513)
+__itemKnownBagged = PrioCastTestHooks.isItemRowKnown(5512)
+''')
+check("payload builder emits ~i<itemId> for item rows and keeps the condition prefix",
+      # (debug values are asserted below)
+      lua.eval('__itemPayload:find("~i6948", 1, true) ~= nil') == True
+      and lua.eval('__itemPayload:find("~i5512", 1, true) ~= nil') == True
+      and lua.eval('__itemPayload:find("%[isequipped:#6948%]~i6948") ~= nil') == True
+      and lua.eval('__itemPayloadSpellTail ~= nil and tonumber(__itemPayloadSpellTail) > 0') == True
+      and lua.eval('__itemPayload:find("~i", 1, true) ~= nil and __itemPayload:find("~i", 1, true) < __itemPayload:find("~i5512", 1, true)') == True)
+check("serialised item rows carry the wire marker, not a spell name",
+      lua.eval('__itemWire == "~i6948|[isequipped:#6948]~i5512"') == True)
+lua.execute('''
+-- A worn necklace is an equipped item row exactly like a trinket: the wire
+-- carries the item id, never the on-use spell id (67670).
+__necklacePayload = PrioCastTestHooks.buildPayload("[combat] item:42643")
+__necklaceKnown = PrioCastTestHooks.isItemRowKnown(42643)
+-- The on-use spell id must NOT resolve as an item row or leak into the payload.
+__necklaceSpellNotItem = PrioCastTestHooks.parseItemRowToken("item:67670")
+''')
+lua.execute('''
+-- The client validator must accept isequipped, including multi-word names,
+-- and must still reject a count comparison on a worn-only check.
+__isequippedAccepted = PrioCastTestHooks.validateCondition("isequipped:#6948")
+__isequippedNamed = PrioCastTestHooks.validateCondition("isequipped:Titanium Earthguard Chain")
+__isequippedBare = PrioCastTestHooks.validateCondition("isequipped:6948")
+__isequippedRejectsCount = PrioCastTestHooks.validateCondition("isequipped:#5512>=1")
+__isequippedRejectsEmpty = PrioCastTestHooks.validateCondition("isequipped:")
+''')
+check("client validator accepts isequipped with id, bare number, and spaced names",
+      lua.eval('__isequippedAccepted == true and __isequippedBare == true and __isequippedNamed == true') == True)
+check("client validator rejects a count comparison on isequipped",
+      lua.eval('__isequippedRejectsCount ~= true and __isequippedRejectsEmpty ~= true') == True)
+check("a worn necklace travels as an item row, not as its on-use spell",
+      lua.eval('__necklacePayload == "[combat]~i42643"') == True
+      and lua.eval('__necklacePayload:find("67670", 1, true) == nil') == True
+      and lua.eval('__necklaceKnown == true') == True)
+check("item rows are usable only while owned or equipped",
+      lua.eval('__itemKnownEquipped == true and __itemKnownBagged == true and __itemKnownAbsent == false') == True)
 
 if FAILURES:
     print("ADDON WIRE TEST FAILED:", len(FAILURES))

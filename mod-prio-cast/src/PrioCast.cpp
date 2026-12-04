@@ -620,6 +620,24 @@ namespace PrioCast::Server
         }
 
         // item count: item:#5512>=1 (default >=1)
+        if (f == "isequipped")
+        {
+            if (!atom.hasArg)
+                return false;
+            std::string a = atom.arg;
+            if (!a.empty() && a[0] == '#')
+                a.erase(a.begin());
+            uint32 id = 0;
+            if (IsUInt(a, id))
+                return id && IsEquippedItem(player, id);
+            // Named form resolves only if the server knows the item template.
+            if (ItemIdForName)
+            {
+                uint32 named = ItemIdForName(a);
+                if (named) return IsEquippedItem(player, named);
+            }
+            return false;
+        }
         if (f == "item")
         {
             if (!atom.hasArg)
@@ -990,6 +1008,13 @@ namespace PrioCast::Server
         return "entry " + std::to_string(index) + " (" + SpellTagOf(id) + ")";
     }
 
+    std::string EntryLabel(Entry const& entry, size_t index)
+    {
+        if (!entry.isItem)
+            return EntryLabel(static_cast<int>(index) + 1, entry.spellId);
+        return "entry " + std::to_string(index + 1) + " (item #" + std::to_string(entry.itemId) + ")";
+    }
+
     std::string NumToString(double v)
     {
         double whole = 0.0;
@@ -1146,7 +1171,7 @@ static bool EvaluatePayload(Player* player, uint64 guid)
                         Unit* u = ResolveTargetSpec(player, spec);
                         if (!u)
                         {
-                            CandidateRejectedMsg(ctx, EntryLabel(i + 1, e.spellId) + ": [@" + spec + "] unresolvable (not set / out of world) — entry skipped");
+                            CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": [@" + spec + "] unresolvable (not set / out of world) — entry skipped");
                             ok = false;
                             break;
                         }
@@ -1166,6 +1191,25 @@ static bool EvaluatePayload(Player* player, uint64 guid)
             {
                 DebugMsg(ctx, EntryLabel(i + 1, e.spellId) + ": conditions not met");
                 continue;
+            }
+            if (e.isItem)
+            {
+                // Items are validated by possession/equipped state, never by
+                // casting the on-use spell directly: that would bypass the
+                // "do you own it" check the core applies to item use.
+                if (!IsItemUsableBy(player, e.itemId))
+                {
+                    CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item not equipped or not in bags, skipped");
+                    continue;
+                }
+                CastMsg(ctx, "PASS -> using item #" + std::to_string(e.itemId));
+                UseItemResult used = UseOwnedItem(player, e.itemId, ctx.target);
+                if (used != UseItemResult::Ok)
+                {
+                    CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item use failed (" + UseItemResultName(used) + "), trying next");
+                    continue;
+                }
+                return true;
             }
             if (!player->HasSpell(e.spellId))
             {

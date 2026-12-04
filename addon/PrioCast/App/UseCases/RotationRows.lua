@@ -8,6 +8,7 @@ function RotationRows.new(dependencies)
 	local deps = dependencies or {}
 	local trim = deps.trim or TrimText
 	local isSpellKnown = deps.isSpellKnown or function() return false end
+	local parseItemRowToken = deps.parseItemRowToken or function() return nil end
 	local entryLimit = deps.entryLimit or function() return 32 end
 	local splitGroups = deps.splitConditionGroups or function(value) return { value } end
 	local splitAtoms = deps.splitConditionAtoms or function(value) return { value } end
@@ -89,7 +90,8 @@ function RotationRows.new(dependencies)
 				end
 				local prefix = ""
 				for _, atoms in ipairs(atomsByGroup) do prefix = prefix .. "[" .. table.concat(atoms, ",") .. "]" end
-				entries[#entries + 1] = prefix .. spell
+				local itemId = parseItemRowToken(spell)
+				entries[#entries + 1] = prefix .. (itemId and ("~i" .. itemId) or spell)
 			end
 		end
 		return table.concat(entries, "|")

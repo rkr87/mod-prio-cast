@@ -189,6 +189,16 @@ function Spellbook.new(api)
 	function service:GetDisplayData(spellText, savedIds)
 		spellText = trim(spellText)
 		if spellText == "" then return nil, nil, nil, nil, nil end
+		-- Item rows ("item:<id>") display the item, not a spell.
+		local itemId = spellText:match("^item:(%d+)$")
+		if itemId then
+			local name, icon
+			if self.api.getItemInfo then
+				local ok, info = pcall(self.api.getItemInfo, tonumber(itemId))
+				if ok and type(info) == "table" then name, icon = info.name, info.icon end
+			end
+			return tonumber(itemId), name, nil, icon, nil
+		end
 		local spellId = self:Resolve(spellText, savedIds)
 		local spellName, rank, icon
 		local function readInfo(arg)

@@ -8,6 +8,7 @@ local getNumTabs = BindWoWGlobal("GetNumSpellTabs")
 local getTabInfo = BindWoWGlobal("GetSpellTabInfo")
 local getSpellLink = BindWoWGlobal("GetSpellLink")
 local getSpellInfo = BindWoWGlobal("GetSpellInfo")
+local getItemInfo = BindWoWGlobal("GetItemInfo")
 
 WoWSpellAPI = {
 	trim = TrimText,
@@ -20,6 +21,11 @@ WoWSpellAPI = {
 	end or nil,
 	getSpellInfo = getSpellInfo and function(...)
 		return ClientResponseModels.spellInfo(getSpellInfo(...))
+	end or nil,
+	-- GetItemInfo -> name, link, rarity, ilvl, minLevel, type, subType, stacks, equipLoc, icon
+	getItemInfo = getItemInfo and function(itemId)
+		local name, _, _, _, _, _, _, _, _, icon = getItemInfo(itemId)
+		return ClientResponseModels.itemInfo(name, icon, itemId)
 	end or nil,
 	getSpellTexture = BindWoWGlobal("GetSpellTexture"),
 	isSpellKnown = BindWoWGlobal("IsSpellKnown"),

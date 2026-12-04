@@ -25,7 +25,7 @@ namespace PrioCast::Server
     // Wire compatibility is exact-match. Increment this whenever addon/server
     // command or response formats change incompatibly. For every addon release
     // that keeps this protocol, update MAX_ADDON_VERSION to advertise the latest.
-    inline constexpr uint32_t PRIOCAST_PROTOCOL_VERSION = 1;
+    inline constexpr uint32_t PRIOCAST_PROTOCOL_VERSION = 2;
     inline constexpr char PRIOCAST_MODULE_VERSION[] = "1.0.11";
     inline constexpr char MAX_ADDON_VERSION[] = "1.0.6";
     inline constexpr uint32_t MAX_ENTRIES_HARD = 32;
@@ -83,6 +83,14 @@ namespace PrioCast::Server
     SpellCastResult ProbeCast(Player* player, Unit* castTarget, uint32_t spellId);
     bool TargetFullyImmune(Player* player, Unit* castTarget, SpellInfo const* spellInfo);
     bool IsCastable(Player* player, Unit* castTarget, uint32_t spellId);
+    // Equipment / item probes used by the isequipped condition and item rows.
+    bool IsEquippedItem(Player* player, uint32_t itemId);
+    uint32_t ItemIdForName(std::string const& name);
+    // Item rows: possession gate plus the actual use attempt.
+    enum class UseItemResult { Ok, NotOwned, UseFailed };
+    bool IsItemUsableBy(Player* player, uint32_t itemId);
+    UseItemResult UseOwnedItem(Player* player, uint32_t itemId, Unit* target);
+    char const* UseItemResultName(UseItemResult result);
     char const* CastResultName(SpellCastResult result);
     uint32_t CountUnitsInRange(WorldObject const* object, Unit const* reference, float radius, bool hostile);
     uint32_t CountUnitsInFront(Unit* centre, float radius, bool hostile);

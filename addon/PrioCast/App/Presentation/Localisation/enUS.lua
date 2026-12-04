@@ -203,6 +203,10 @@ L = {
 	UI_OVERWRITE = "Overwrite",
 	UI_PASTE_AND_VALIDATE_ROTATION_TEXT_BEFORE = "Paste and validate rotation text before replacing the editor.",
 	UI_PASTE_EXPORTED_ROTATION = "Paste exported rotation text below. The current rotation changes only after every entry and condition is valid.",
+	UI_PICKER_BAG_ITEM = "{name} (in bags)",
+	UI_PICKER_COMPANION = "{name} (companion)",
+	UI_PICKER_EQUIPPED_ITEM = "{name} (equipped)",
+	UI_PICKER_MOUNT = "{name} (mount)",
 	UI_PREFIX_SUFFIX_CHARACTERS = "Prefix and suffix use {used} of {maximum} characters.",
 	UI_PRIOCAST_SERVER_CONFIRMED_THE_ROTATION_WAS = "server confirmed the rotation was saved",
 	UI_PRIORITY_ORDER = "Priority order",
@@ -355,6 +359,7 @@ The available checks cover combat and target state, health, power, range, facing
 	CONDITION_HOSTILE_UNITS = "enemies",
 	CONDITION_INVALID = "Invalid condition: {reason}.",
 	CONDITION_IN_FRONT_OF_PLAYER = "in front of you",
+	CONDITION_ISEQUIPPED = "{item} is equipped",
 	CONDITION_ITEM_COUNT = "{comparison} {count} of item {item} in your bag",
 	CONDITION_ITEM_COUNT_MATCHES_COMPARISON = "the item count matches the comparison",
 	CONDITION_ITEM_PRESENT = "at least 1 item {item} in your bag",
@@ -457,6 +462,7 @@ The available checks cover combat and target state, health, power, range, facing
 		{ field="usable", syntax="usable:SPELL", help="True if candidate SPELL (name or #ID) is castable on its resolved target." },
 		{ field="candispel", syntax="candispel(@unit?=@target):SPELL_NAME/#SPELL_ID", help="True if SPELL_NAME can dispel an aura on @unit." },
 		{ field="item", syntax="item:ITEM_ID [OP COUNT]", help="ITEM_ID is numeric (# optional); compares inventory COUNT or checks for at least 1." },
+		{ field="isequipped", syntax="isequipped:ITEM_ID", help="True only while ITEM_ID is equipped; ITEM_ID may be an item name or #ID. Carried bag items do not count." },
 	}},
 	},
 	CONDITION_SIMPLE_CHECK = "{condition}.",
@@ -510,7 +516,7 @@ A row-level skip or !skip marker overrides the rotation policy. Other failures, 
 	},
 	GUIDE_TOPICS = {
  {"Basics", [[BUILD AND USE A ROTATION
-On Rotation, add a row, choose a spell from the picker, then optionally enter a condition and choose a target override. The addon assembles the rotation; you do not need to write rotation strings. Rows are evaluated from top to bottom, and one trigger press activates at most one eligible spell.
+On Rotation, add a row, choose a spell from the picker, then optionally enter a condition and choose a target override. The picker also lists any equipped item with a use effect (trinkets, jewelcrafting necklaces, signet rings, off-hand frills), usable items in your bags, and your vanity pets and mounts. Passive gear and plain reagents are not listed. An item row is used only while you still own the item, and companions are cast as their summon spell. The addon assembles the rotation; you do not need to write rotation strings. Rows are evaluated from top to bottom, and one trigger press activates at most one eligible spell.
 
 CREATE A SAVED ROTATION
 1. Add spells in priority order. Use the square to enable or disable a row, and drag its handle to reorder it.

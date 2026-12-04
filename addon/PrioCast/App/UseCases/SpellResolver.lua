@@ -22,7 +22,30 @@ end
 function ResolveSpell(name)
 	return ApplicationPorts.spellbook.resolve(name, savedSpellIds())
 end
+-- Resolve an equipped/bag item name to its item id for the isequipped condition.
+function ResolveEquippedItemRef(name)
+	name = TrimLowerText(name or "")
+	if name == "" then return nil end
+	for _, item in ipairs((ApplicationPorts.items.equipped and ApplicationPorts.items.equipped()) or {}) do
+		if tostring(item.name or ""):lower() == name then return item.id end
+	end
+	for _, item in ipairs((ApplicationPorts.items.bags and ApplicationPorts.items.bags()) or {}) do
+		if tostring(item.name or ""):lower() == name then return item.id end
+	end
+	return nil
+end
 function IsSpellKnown(spell)
+	local itemId = ParseItemRowToken(spell)
+	if itemId then
+		-- An item row is "known" when the player can use it right now.
+		if ApplicationPorts.items and ApplicationPorts.items.isEquipped then
+			if ApplicationPorts.items.isEquipped(itemId) then return true end
+		end
+		for _, item in ipairs((ApplicationPorts.items and ApplicationPorts.items.bags and ApplicationPorts.items.bags()) or {}) do
+			if item.id == itemId then return true end
+		end
+		return false
+	end
 	return ApplicationPorts.spellbook.isKnown(spell, savedSpellIds())
 end
 function GetSpellDisplayData(spell)
@@ -88,6 +111,25 @@ function ResolveImportedSpellNames(rows)
 	return rows
 end
 
+-- Item rows are stored as "item:<itemId>" so they survive save/load alongside
+-- spell names. The wire form is "~i<itemId>".
+ITEM_ROW_PREFIX = "item:"
+
+function ItemRowToken(itemId)
+	local id = tonumber(itemId)
+	if not id or id <= 0 then return nil end
+	return ITEM_ROW_PREFIX .. tostring(math.floor(id))
+end
+
+function ParseItemRowToken(spell)
+	local id = tostring(spell or ""):match("^item:(%d+)$")
+	return id and tonumber(id) or nil
+end
+
+function IsItemRow(spell)
+	return ParseItemRowToken(spell) ~= nil
+end
+
 function ValidSpellName(spell)
 	spell = TrimText(spell or "")
 	return spell ~= "" and #spell <= 80 and not spell:find('[|%[%]~\r\n]')
@@ -95,6 +137,12 @@ end
 
 -- Rewrite canonical aura and spell references to IDs for the server payload; leave unresolved names intact.
 function ResolveCondRefs(cond)
+	cond = cond:gsub("(isequipped):([^,%[%]]+)", function(field, ref)
+		local trimmed = ref:match("^%s*(.-)%s*$")
+		if trimmed:match("^[%d#]") then return field .. ":" .. trimmed end
+		local id = ResolveEquippedItemRef(trimmed)
+		return id and (field .. ":#" .. id) or (field .. ":" .. trimmed)
+	end)
 	cond = cond:gsub(":([^,%[%]]+)", function(ref)
 		local trimmed = ref:match("^%s*(.-)%s*$")
 		if trimmed:match("^[%d#]") then

@@ -50,6 +50,11 @@ function ParseEntry(line, resolveClientUnits)
 		return nil
 	end
 
+	-- Item rows carry the item id, not an on-use spell id: the server must be
+	-- able to verify possession before using the trinket.
+	local itemId = ParseItemRowToken(spellName)
+	if itemId then return conds .. "~i" .. itemId end
+
 	local id = ResolveSpell(spellName)
 	if not id then
 		PublishApplicationNotice("info", "UI_SPELL_UNKNOWN", { spell = spellName })

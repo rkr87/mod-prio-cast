@@ -46,6 +46,7 @@ end
 RotationRows = _G.PrioCastModules.RotationRows.new({
 	trim = TrimText,
 	isSpellKnown = IsSpellKnown,
+	parseItemRowToken = ParseItemRowToken,
 	entryLimit = RotationEntryLimit,
 	splitConditionGroups = SplitConditionGroups,
 	splitConditionAtoms = SplitConditionAtoms,

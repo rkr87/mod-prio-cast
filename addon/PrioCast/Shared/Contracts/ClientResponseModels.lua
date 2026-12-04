@@ -33,6 +33,14 @@ function ClientResponseModels.spellLink(link, spellId)
 	return { link = type(link) == "string" and link or nil, id = numberOr(spellId) }
 end
 
+function ClientResponseModels.itemInfo(name, icon, itemId)
+	return {
+		id = numberOr(itemId),
+		name = type(name) == "string" and name or nil,
+		icon = icon,
+	}
+end
+
 function ClientResponseModels.macroInfo(name, icon, body, isLocal)
 	return {
 		name = type(name) == "string" and name or nil,

@@ -1,6 +1,8 @@
 // World queries and evaluation support for PrioCast rotation conditions.
 #include "PrioCastInternal.h"
 
+#include <cctype>
+
 #include "Cell.h"
 #include "CellImpl.h"
 #include "DBCStructure.h"
@@ -19,7 +21,6 @@
 #include "UnitDefines.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <list>
 #include <string>
@@ -187,6 +188,66 @@ namespace PrioCast::Server
             return false;
         SpellInfo const* spellInfo = sSpellMgr ? sSpellMgr->GetSpellInfo(spellId) : nullptr;
         return !spellInfo || !TargetFullyImmune(player, castTarget, spellInfo);
+    }
+
+    bool IsEquippedItem(Player* player, uint32 itemId)
+    {
+        if (!player || !itemId)
+            return false;
+        return player->IsEquippedItem(itemId);
+    }
+
+    uint32 ItemIdForName(std::string const& name)
+    {
+        std::string key;
+        key.reserve(name.size());
+        for (char c : name)
+        {
+            if (c == ' ' || c == '\t') continue;   // tolerate spacing in item names
+            key.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        }
+        if (key.empty())
+            return 0;
+        // Item names are only known to the server when the world database is
+        // available; without it the named form cannot resolve and the condition
+        // stays false rather than matching the wrong item.
+        if (!sObjectMgr)
+            return 0;
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplateByName(key);
+        return proto ? proto->ItemId : 0;
+    }
+
+    bool IsItemUsableBy(Player* player, uint32 itemId)
+    {
+        if (!player || !itemId)
+            return false;
+        // Equipped items are used from their slot; anything else must be in a
+        // bag. Both are checked before the use is attempted so a foreign item id
+        // can never reach the core's item-use path.
+        if (player->IsEquippedItem(itemId))
+            return true;
+        return player->GetItemCount(itemId) > 0;
+    }
+
+    UseItemResult UseOwnedItem(Player* player, uint32 itemId, Unit* target)
+    {
+        if (!IsItemUsableBy(player, itemId))
+            return UseItemResult::NotOwned;
+        bool used = player->IsEquippedItem(itemId)
+            ? player->UseEquippedItem(itemId, target, false)
+            : player->UseBagItem(itemId, target);
+        return used ? UseItemResult::Ok : UseItemResult::UseFailed;
+    }
+
+    char const* UseItemResultName(UseItemResult result)
+    {
+        switch (result)
+        {
+            case UseItemResult::Ok:         return "OK";
+            case UseItemResult::NotOwned:   return "NOT_OWNED";
+            case UseItemResult::UseFailed:  return "USE_FAILED";
+        }
+        return "UNKNOWN";
     }
 
     char const* CastResultName(SpellCastResult result)

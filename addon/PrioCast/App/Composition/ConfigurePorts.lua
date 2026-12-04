@@ -58,6 +58,13 @@ ApplicationPorts.spellbook = {
 	displayData = function(...) return Spellbook:GetDisplayData(...) end,
 	displayIcon = function(...) return Spellbook:GetDisplayIcon(...) end,
 }
+ApplicationPorts.items = {
+	equipped = function() return WoWItemAPI.enumerateEquipped() end,
+	bags = function() return WoWItemAPI.enumerateBags() end,
+	isEquipped = function(itemId) return WoWItemAPI.isEquipped(itemId) end,
+	companions = function() return WoWItemAPI.enumerateCompanions() end,
+	callCompanion = function(kind, index) return WoWItemAPI.callCompanion(kind, index) end,
+}
 ApplicationPorts.preferences = {
 	initialise = InitialiseSavedVariables,
 	getAccount = ReadAccountPreference,

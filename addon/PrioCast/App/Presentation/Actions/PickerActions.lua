@@ -4,9 +4,20 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
-function CreateSelectSpellAction(picker, spellName)
+function CreateSelectSpellAction(picker, result)
 	return function()
-		SetPickedSpell(spellName, picker.rowIndex)
+		-- Older call sites pass a bare spell name; new results are tables that
+		-- can also describe an item or a companion.
+		if type(result) ~= "table" then result = { name = result, kind = "spell" } end
+		if result.kind == "item" then
+			SetPickedSpell(ItemRowToken(result.itemId), picker.rowIndex)
+		elseif result.kind == "companion" then
+			-- Companions are ordinary spell rows: the summon spell id is what the
+			-- server casts, so the row carries the companion's spell.
+			SetPickedSpell(result.spellName or result.name, picker.rowIndex)
+		else
+			SetPickedSpell(result.name, picker.rowIndex)
+		end
 		picker:Hide()
 	end
 end
@@ -17,7 +28,49 @@ function CreateUseTypedSpellAction(picker, editBox)
 	end
 end
 
-function GetSpellPickerResults(query) return SearchSpellCatalogue(query) end
+-- The picker offers spells first, then equipped/bag items and vanity
+-- companions. Items and companions are tagged so the row can carry a token the
+-- payload builder understands.
+function GetItemPickerResults(query)
+	query = TrimLowerText(query or "")
+	local results = {}
+	local function matches(name) return query == "" or tostring(name or ""):lower():find(query, 1, true) end
+	for _, item in ipairs(ApplicationPorts.items.equipped and ApplicationPorts.items.equipped() or {}) do
+		if matches(item.name) then
+			results[#results + 1] = { name = item.name, icon = item.icon, kind = "item", itemId = item.id, rank = 0,
+				label = PrioCastLocalise("UI_PICKER_EQUIPPED_ITEM", { name = tostring(item.name or ("#" .. tostring(item.id))) }) }
+		end
+	end
+	for _, item in ipairs(ApplicationPorts.items.bags and ApplicationPorts.items.bags() or {}) do
+		if matches(item.name) then
+			results[#results + 1] = { name = item.name, icon = item.icon, kind = "item", itemId = item.id, rank = 0,
+				label = PrioCastLocalise("UI_PICKER_BAG_ITEM", { name = tostring(item.name or ("#" .. tostring(item.id))) }) }
+		end
+	end
+	for _, companion in ipairs(ApplicationPorts.items.companions and ApplicationPorts.items.companions() or {}) do
+		if matches(companion.name) then
+			local summonName
+			if companion.spellId then summonName = select(1, GetSpellDisplayData("#" .. companion.spellId)) end
+			results[#results + 1] = { name = companion.name, icon = companion.icon, kind = "companion", rank = 0,
+				companionKind = companion.kind, companionIndex = companion.index, spellId = companion.spellId,
+				spellName = summonName and summonName or companion.name,
+				label = PrioCastLocalise(
+					companion.kind == "MOUNT" and "UI_PICKER_MOUNT" or "UI_PICKER_COMPANION",
+					{ name = tostring(companion.name or "?") }) }
+		end
+	end
+	return results
+end
+
+function GetSpellPickerResults(query)
+	local combined = {}
+	for _, spell in ipairs(SearchSpellCatalogue(query)) do
+		spell.kind = spell.kind or "spell"
+		combined[#combined + 1] = spell
+	end
+	for _, other in ipairs(GetItemPickerResults(query)) do combined[#combined + 1] = other end
+	return combined
+end
 
 function CreateRefreshSpellPickerAction(picker)
 	return function() picker:Refresh() end

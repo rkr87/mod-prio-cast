@@ -103,7 +103,7 @@ static void resetPlayer(Player& p) {
     p.hostile = false; p.pvpFlag = false;
     p.known = {5308, 12294, 34428, 7384, 13655, 20662, 2457, 9999, 7777, 8888, 47322};
     p.onCd.clear();
-    p.pet = nullptr; p.items.clear();
+    p.pet = nullptr; p.items.clear(); p.equipped.clear(); p.itemUseCasts.clear();
     p.unitState = 0; p.moving = false; p.comboPoints = 0; p.comboTarget = nullptr; p.victim = nullptr; p.map = nullptr;
     p.currentSpell = nullptr; p.channeledSpell = nullptr;
     p.dispellableAuras.clear();
@@ -133,6 +133,10 @@ int main()
     regSpell(7777, false, {6});        // one-effect "Rend-like"
     regSpell(8888, false, {6, 10});    // two-effect spell
     seedSpellNames();
+    RegisterItem(6948, "Hearthstone");
+    RegisterItem(5512, "Healthstone");
+    RegisterItem(40483, "Gnomish Lightning Generator");
+    RegisterItem(42643, "Titanium Earthguard Chain");
 
     PrioCastCommand cmd;
     Player player;
@@ -2294,6 +2298,7 @@ int main()
     Unit* deadDummy = mkUnit(false, 100.0f, 100.0f, false); deadDummy->name = "DeadDummy";
     Unit* matrixPet = mkUnit(false, 100.0f, 0.0f); player.pet = matrixPet;
     player.items[6948] = 2;
+    player.equipped[13] = 6948;          // trinket slot
     player.dispellableAuras.push_back({ false, false, DISPEL_DISEASE, 1, 1 });
     Spell matrixCast(matrixTarget, sSpellMgr->GetSpellInfo(13655), TRIGGERED_NONE, ObjectGuid::Empty);
     matrixTarget->currentSpell = &matrixCast;
@@ -2322,6 +2327,7 @@ int main()
         {"auratime:Rend>2", "true"}, {"auratime(@target,@self):Rend>=3", "true"},
         {"ready:Mortal Strike", "true"}, {"usable:Mortal Strike", "true"},
         {"candispel(@self):Abolish Disease", "true"}, {"item:6948>=2", "true"},
+        {"isequipped:#6948", "true"}, {"isequipped:Not Equipped", "false"},
     };
     for (DebugSignatureCase const& test : debugSignatures)
     {
@@ -2420,7 +2426,7 @@ int main()
     bool coversEveryCondition = true;
     for (std::string_view name : PrioCast::Conditions::CONDITION_NAMES)
         if (!coveredConditionFields.count(std::string(name))) coversEveryCondition = false;
-    check("debug signature matrix includes every one of the 51 canonical condition fields", coversEveryCondition);
+    check("debug signature matrix includes every one of the canonical condition fields", coversEveryCondition);
     check("debug OR serialization evaluates true when stance is true even if mounted is false",
         EvaluateConditionForDebug(&player, "[stance:1][mounted]") == "true");
     check("debug target-spec query returns its resolved dummy name", EvaluateConditionForDebug(&player, "@target") == "Matrix Target");
@@ -2652,10 +2658,97 @@ int main()
     }
     check("all 56 count-centre and dispel-target signature substitutions resolve and evaluate", centeredSignatureCasesPassed == 56);
 
-    namedTank = nullptr;
-    player.sel = nullptr; player.pet = nullptr; player.currentSpell = nullptr; player.map = nullptr;
-    freeWorld();
+    // --- Item rows and the isequipped condition (protocol 2) ---
     resetWorld(); resetPlayer(player);
+    {
+        // An equipped on-use trinket casts through the item, never its spell.
+        player.equipped[13] = 6948;
+        press(h, player, "~i6948");
+        check("item row uses the equipped item instead of casting a spell",
+              g_casts.empty() && player.itemUseCasts[6948] == 1);
+
+        resetWorld(); resetPlayer(player);
+        player.items[5512] = 2;
+        press(h, player, "~i5512");
+        check("item row uses a bag item when it is not equipped",
+              g_casts.empty() && player.itemUseCasts[5512] == 1);
+
+        resetWorld(); resetPlayer(player);
+        press(h, player, "~i6948");
+        check("item row is skipped when the item is neither equipped nor carried",
+              g_casts.empty() && player.itemUseCasts.empty());
+
+        // isequipped gates the row: not equipped -> fall through to the next entry.
+        resetWorld(); resetPlayer(player);
+        press(h, player, "[isequipped:#6948]~i6948|~5308");
+        check("isequipped blocks an item row when the item is not worn",
+              player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
+
+        resetWorld(); resetPlayer(player);
+        player.equipped[13] = 6948;
+        press(h, player, "[isequipped:#6948]~i6948");
+        check("isequipped permits the row once the item is equipped",
+              player.itemUseCasts[6948] == 1 && g_casts.empty());
+
+        // isequipped means worn: a carried-but-unworn item must not pass. Bag
+        // items need no isequipped guard, the possession check covers them.
+        resetWorld(); resetPlayer(player);
+        player.items[5512] = 1;
+        press(h, player, "[isequipped:#5512]~i5512|~5308");
+        check("isequipped rejects a carried but unworn item",
+              player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
+
+        resetWorld(); resetPlayer(player);
+        player.items[5512] = 1;
+        press(h, player, "~i5512");
+        check("bag items need no isequipped guard", player.itemUseCasts[5512] == 1);
+
+        // Named form resolves through the item template registry.
+        resetWorld(); resetPlayer(player);
+        player.equipped[13] = 6948;
+        press(h, player, "[isequipped:Hearthstone]~i6948");
+        check("isequipped resolves an item name", player.itemUseCasts[6948] == 1);
+
+        // Unknown names fail closed rather than matching something else.
+        resetWorld(); resetPlayer(player);
+        player.equipped[13] = 6948;
+        press(h, player, "[isequipped:No Such Item]~i6948|~5308");
+        check("an unknown isequipped name fails closed",
+              player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
+
+        // Negation works like every other atom.
+        resetWorld(); resetPlayer(player);
+        press(h, player, "[!isequipped:#6948]~5308");
+        check("negated isequipped passes when the item is not equipped",
+              g_casts.size() == 1 && g_casts[0] == 5308);
+
+        // Equipment slots other than the trinket slots are handled identically:
+        // a jewelcrafting necklace worn in the neck slot is an equipped item.
+        resetWorld(); resetPlayer(player);
+        player.equipped[2] = 42643;
+        press(h, player, "[isequipped:Titanium Earthguard Chain]~i42643");
+        check("a worn necklace satisfies isequipped and uses through its slot",
+              player.itemUseCasts[42643] == 1 && g_casts.empty());
+
+        resetWorld(); resetPlayer(player);
+        player.equipped[2] = 42643;
+        press(h, player, "[isequipped:#42643]~i42643");
+        check("isequipped accepts a necklace by item id", player.itemUseCasts[42643] == 1);
+
+        // The on-use spell id must not be usable as a forged equipment reference.
+        resetWorld(); resetPlayer(player);
+        player.equipped[2] = 42643;
+        press(h, player, "[isequipped:#67670]~i42643|~5308");
+        check("isequipped matches the item id, not the on-use spell id",
+              player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
+
+        // A spell row is unaffected: still cast as a spell, item path untouched.
+        resetWorld(); resetPlayer(player);
+        press(h, player, "~5308");
+        check("plain spell rows still cast the spell", g_casts.size() == 1 && player.itemUseCasts.empty());
+    }
+
+    namedTank = nullptr;
     std::printf("\n%s (failures=%d)\n", failures == 0 ? "ALL TESTS PASSED" : "SOME TESTS FAILED", failures);
     return failures;
 

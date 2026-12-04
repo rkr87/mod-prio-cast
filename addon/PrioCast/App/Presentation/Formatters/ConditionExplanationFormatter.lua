@@ -184,6 +184,10 @@ function ExplainConditionExpression(text)
 					local stance = lookup:match("^stance%s*:%s*(.+)$")
 					local readySpell = lookup:match("^ready%s*:%s*(.+)$")
 					local usableSpell = lookup:match("^usable%s*:%s*(.+)$")
+					local equippedRef = lookup:match("^isequipped%s*:%s*(.+)$")
+					if equippedRef then
+						meaning = PrioCastLocalise("CONDITION_ISEQUIPPED", { item = TrimText(equippedRef):gsub("^#", "") })
+					end
 					local itemRef, itemOp, itemValue = lookup:match("^item%s*:%s*([^<>=!]+)%s*([!<>=]+)%s*(%-?[%d%.]+)$")
 					if itemRef then
 						meaning = PrioCastLocalise("CONDITION_ITEM_COUNT", { comparison = ComparePhrase(itemOp), count = itemValue, item = TrimText(itemRef) })

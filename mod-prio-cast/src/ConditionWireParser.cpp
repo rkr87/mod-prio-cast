@@ -126,10 +126,13 @@ ParsedPayload ParseEntries(std::string const& payload, uint32_t maxEntries, IsCo
 
         size_t lastTilde = entryText.rfind('~');
         if (lastTilde == std::string::npos || (lastTilde > 0 && entryText.rfind('~', lastTilde - 1) != std::string::npos)) continue;
-        uint32_t spellId = 0;
-        if (!ParseUIntWire(entryText.substr(lastTilde + 1), spellId)) continue;
+        std::string tail = entryText.substr(lastTilde + 1);
+        // "~i<itemId>" marks an item row; plain "~<spellId>" stays a spell.
+        bool isItem = !tail.empty() && (tail[0] == 'i' || tail[0] == 'I');
+        uint32_t rowId = 0;
+        if (!ParseUIntWire(isItem ? tail.substr(1) : tail, rowId)) continue;
         std::string condition = entryText.substr(0, lastTilde);
-        if (!spellId) continue;
+        if (!rowId) continue;
 
         Entry compiled;
         StripPolicyAtoms(condition, compiled.hasNoPowerPolicy, compiled.noPowerStop);
@@ -164,7 +167,9 @@ ParsedPayload ParseEntries(std::string const& payload, uint32_t maxEntries, IsCo
             }
         if (nestedTargetDisabled) continue;
         compiled.hasConditions = !TrimWire(condition).empty();
-        compiled.spellId = spellId;
+        compiled.isItem = isItem;
+        if (isItem) compiled.itemId = rowId;
+        else compiled.spellId = rowId;
         compiled.cond.clear(); // store the compiled model, not duplicated wire text
         if (parsed.entries.size() >= maxEntries) parsed.tooManyEntries = true;
         else parsed.entries.push_back(std::move(compiled));

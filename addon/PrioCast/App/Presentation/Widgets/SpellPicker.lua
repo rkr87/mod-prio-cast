@@ -50,10 +50,11 @@ function ShowSpellPicker(anchor, rowIndex)
 						end
 					end
 					b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -(shown - 1) * 24)
-					local labelText = item.rank > 0 and PrioCastLocalise("UI_SPELL_NAME_WITH_RANK", { spell = item.name, rank = item.rank }) or item.name
+					local labelText = item.label
+						or (item.rank > 0 and PrioCastLocalise("UI_SPELL_NAME_WITH_RANK", { spell = item.name, rank = item.rank }) or item.name)
 					if b.icon then b.icon:SetTexture(item.icon or SpellDisplayIcon(item.name)) end
 					if b.label then b:SetText(""); b.label:SetText(labelText) else b:SetText(labelText) end
-					b:SetScript("OnClick", CreateSelectSpellAction(self, item.name))
+					b:SetScript("OnClick", CreateSelectSpellAction(self, item))
 					b:Show()
 			end
 			for i = shown + 1, #self.buttons do self.buttons[i]:Hide() end

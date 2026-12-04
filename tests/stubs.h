@@ -102,6 +102,28 @@ struct StubDispellableAura {
 };
 struct MapStub { bool bgArena = false; bool IsBattlegroundOrArena() const { return bgArena; } };
 
+// ---------------- item registry (name <-> id) ----------------
+inline std::unordered_map<std::string, uint32>& g_itemNamesById()
+{
+    static std::unordered_map<std::string, uint32> m;
+    return m;
+}
+inline std::unordered_map<uint32, std::string>& g_itemIdByName()
+{
+    static std::unordered_map<uint32, std::string> m;
+    return m;
+}
+inline std::string ToLowerStub(std::string s)
+{
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+inline void RegisterItem(uint32 id, std::string name)
+{
+    g_itemNamesById()[name] = id;
+    g_itemIdByName()[id] = name;
+}
+
 // ---------------- geometry ----------------
 class WorldObject {
 public:
@@ -162,6 +184,47 @@ public:
 };
 static SpellMgrStub g_spellMgrInstance;
 [[maybe_unused]] static SpellMgrStub* sSpellMgr = &g_spellMgrInstance;
+
+// ---------------- object manager (item templates) ----------------
+struct ItemTemplate {
+    uint32 ItemId = 0;
+    std::string Name;
+};
+class ObjectMgrStub {
+    mutable std::unordered_map<uint32, ItemTemplate> cache_;
+public:
+    ItemTemplate const* GetItemTemplateByName(std::string const& name) const {
+        // The module normalises a reference by lowercasing and dropping spaces,
+        // so the lookup key is built the same way and compared against the same
+        // normalised template names.
+        auto normalise = [](std::string const& value) {
+            std::string out;
+            out.reserve(value.size());
+            for (char c : value)
+                if (c != ' ' && c != '\t') out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+            return out;
+        };
+        std::string key = normalise(name);
+        for (auto const& entry : g_itemNamesById()) {
+            if (normalise(entry.first) != key) continue;
+            ItemTemplate& t = cache_[entry.second];
+            t.ItemId = entry.second;
+            t.Name = entry.first;
+            return &t;
+        }
+        return nullptr;
+    }
+    ItemTemplate const* GetItemTemplate(uint32 id) const {
+        auto it = g_itemIdByName().find(id);
+        if (it == g_itemIdByName().end()) return nullptr;
+        ItemTemplate& t = cache_[id];
+        t.ItemId = id;
+        t.Name = it->second;
+        return &t;
+    }
+};
+static ObjectMgrStub g_objectMgrInstance;
+[[maybe_unused]] static ObjectMgrStub* sObjectMgr = &g_objectMgrInstance;
 
 // ---------------- units ----------------
 class Unit : public WorldObject {
@@ -436,6 +499,26 @@ public:
     }
     bool HasItemCount(uint32 item, uint32 count = 1, bool = false) const {
         return GetItemCount(item) >= count;
+    }
+    // Equipped items by inventory slot (EQUIPMENT_SLOT_* numbering).
+    std::unordered_map<uint8, uint32> equipped;
+    bool IsEquippedItem(uint32 item) const {
+        for (auto const& slot : equipped)
+            if (slot.second == item) return true;
+        return false;
+    }
+    // Item on-use casts are tracked separately from spell casts so tests can
+    // assert the module used the item rather than casting its spell directly.
+    std::unordered_map<uint32, uint32> itemUseCasts;
+    bool UseEquippedItem(uint32 item, Unit* = nullptr, bool = false) {
+        if (!IsEquippedItem(item)) return false;
+        ++itemUseCasts[item];
+        return true;
+    }
+    bool UseBagItem(uint32 item, Unit* = nullptr) {
+        if (GetItemCount(item) == 0) return false;
+        ++itemUseCasts[item];
+        return true;
     }
     std::unordered_set<uint32> known = {5308, 12294, 34428, 7384, 13655, 2457, 9999, 47322};
     std::unordered_set<uint32> onCd;
