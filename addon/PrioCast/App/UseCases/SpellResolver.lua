@@ -35,7 +35,9 @@ function ResolveEquippedItemRef(name)
 	return nil
 end
 function IsSpellKnown(spell)
-	local itemId = ParseItemRowToken(spell)
+	-- Saved lists persist the wire form ("~i<id>"), drafts and the editor use
+	-- "item:<id>"; both name the same item.
+	local itemId = ParseItemRowToken(spell) or ParseItemWireToken(spell)
 	if itemId then
 		-- An item row is "known" when the player can use it right now.
 		if ApplicationPorts.items and ApplicationPorts.items.isEquipped then
