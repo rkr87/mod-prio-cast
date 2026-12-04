@@ -1,4 +1,5 @@
 <!-- Manually maintained, version-specific game metadata. -->
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
     <Script file="ClassSpellCatalogue.lua" />
+    <Script file="ProfessionSkills.lua" />
 </Ui>
