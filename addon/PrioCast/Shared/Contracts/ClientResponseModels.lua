@@ -20,9 +20,11 @@ function ClientResponseModels.spellbookTab(name, texture, offset, count)
 	}
 end
 
-function ClientResponseModels.spellInfo(name, rank, icon, spellId)
+function ClientResponseModels.spellInfo(name, rank, icon, spellId, spellFamily, spellFamilyName)
 	return {
 		id = numberOr(spellId),
+		spellFamily = spellFamily,
+		spellFamilyName = type(spellFamilyName) == "string" and spellFamilyName or nil,
 		name = type(name) == "string" and name or nil,
 		rank = rank,
 		icon = icon,

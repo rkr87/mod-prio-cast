@@ -99,11 +99,14 @@ function Spellbook.new(api)
 						failed = failed + 1
 					else
 						self.knownIds[id] = true
-						local name, rankText, icon
+						local name, rankText, icon, familyName
 						if self.api.getSpellInfo then
 							local infoOk, info = pcall(self.api.getSpellInfo, id)
-							if infoOk and type(info) == "table" then name, rankText, icon = info.name, info.rank, info.icon end
-					end
+							if infoOk and type(info) == "table" then
+								name, rankText, icon = info.name, info.rank, info.icon
+								familyName = info.spellFamilyName
+							end
+						end
 						if (type(name) ~= "string" or name == "") and type(link) == "string" then
 							name = link:match("|h%[(.-)%]|h")
 						end
@@ -113,7 +116,7 @@ function Spellbook.new(api)
 							local key = name:lower()
 							local previous = self.highestRank[key]
 							if not previous or rank > previous.rank or (rank == previous.rank and id > previous.id) then
-								self.highestRank[key] = { id = id, rank = rank, name = name, icon = icon, tab = tabName }
+								self.highestRank[key] = { id = id, rank = rank, name = name, icon = icon, tab = tabName, familyName = familyName }
 							end
 						else
 							failed = failed + 1
@@ -173,6 +176,14 @@ function Spellbook.new(api)
 				seen[item.name:lower()] = true
 				local copy = copySpellMetadata(item)
 				copy.unlearnt = true
+				-- Catalogue rows carry no spellbook tab. The client's spell family is
+				-- what classifies them, and it is read lazily by the picker filter.
+				if self.api.getSpellInfo then
+					local ok, info = pcall(self.api.getSpellInfo, item.id)
+					if ok and type(info) == "table" and type(info.spellFamilyName) == "string" then
+						copy.familyName = info.spellFamilyName
+					end
+				end
 				combined[#combined + 1] = copy
 			end
 		end
