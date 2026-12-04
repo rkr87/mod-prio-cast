@@ -40,19 +40,6 @@ local callCompanion = BindWoWGlobal("CallCompanion")
 local EQUIPMENT_SLOTS = {}
 for slot = 0, 19 do EQUIPMENT_SLOTS[#EQUIPMENT_SLOTS + 1] = slot end
 
--- GetItemSpell returns the item's on-use spell name and id, or nothing for a
--- plain stat/armour piece. Returns (spellId, usable).
-local function itemUseInfo(itemId)
-	if not getItemSpell then return nil, nil end
-	local ok, name, spellId = pcall(getItemSpell, itemId)
-	if not ok then return nil, nil end
-	local id = tonumber(spellId)
-	if id and id > 0 then return id, true end
-	-- Some client builds return only the spell name for a usable item.
-	if type(name) == "string" and name ~= "" then return nil, true end
-	return nil, false
-end
-
 -- "item:6948:0:0:0:0:0:0:0" / "|cff..|Hitem:6948:...|h[Name]|h|r" -> 6948, Name
 local function parseItemLink(link)
 	if type(link) ~= "string" then return nil end
@@ -62,6 +49,26 @@ local function parseItemLink(link)
 	return id, name
 end
 
+-- GetItemSpell answers exactly the question the picker asks: it returns the
+-- spell name for anything that can be used, and nil otherwise.
+--
+--   GetItemSpell(6948)  -> "Hearthstone"
+--   GetItemSpell(22829) -> "Healing Potion"
+--   GetItemSpell(44099) -> nil
+--
+-- The spell id is not needed and is not wanted: 3.3.5 returns (name, rank) with
+-- no id, and the item row travels as ~i<itemId> anyway, so the server resolves
+-- the on-use spell itself when it casts.
+local function canUse(id)
+	-- The bound wrapper always exists and returns nil when the global behind it
+	-- is missing, so ask the global directly to tell "no API" from "not usable".
+	if not getItemSpell or type(_G.GetItemSpell) ~= "function" then return nil end
+	local ok, spellName = pcall(getItemSpell, id)
+	if not ok then return nil end
+	if type(spellName) == "string" and spellName ~= "" then return true end
+	return false
+end
+
 local function itemDetails(id, fallbackName)
 	local name, icon
 	if getItemInfo then
@@ -69,23 +76,17 @@ local function itemDetails(id, fallbackName)
 		local ok, rawName, _, _, _, _, _, _, _, _, rawIcon = pcall(getItemInfo, id)
 		if ok then name, icon = rawName, rawIcon end
 	end
-	local spellId, usable = itemUseInfo(id)
-	return { id = id, name = name or fallbackName, icon = icon, spellId = spellId, usable = usable }
+	return { id = id, name = name or fallbackName, icon = icon, usable = canUse(id) }
 end
 
--- If GetItemSpell never answers for anything, it is unavailable or the item
--- cache is cold. Showing every item beats showing an empty list, so the scan
--- records that and the filter steps aside.
-local function keepUsable(scan)
-	if not getItemSpell then return scan end
-	for _, item in ipairs(scan) do
-		if item.usable then return scan, true end
-	end
-	return scan, false
-end
+
+-- Keep only the items GetItemSpell recognised. If the API could not be asked
+-- at all, every answer is nil; showing an empty picker then would look broken,
+-- so the scan is returned untouched. The bound wrapper always exists, so test
+-- what it returned rather than the wrapper itself.
+-- Only items GetItemSpell recognised are offered. No fallback: an item it
+-- cannot describe is not something the rotation can use.
 local function filterUsable(all)
-	local _, apiWorks = keepUsable(all)
-	if not apiWorks then return all end
 	local kept = {}
 	for _, item in ipairs(all) do
 		if item.usable then kept[#kept + 1] = item end
