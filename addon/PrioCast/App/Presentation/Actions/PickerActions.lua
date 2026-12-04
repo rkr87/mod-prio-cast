@@ -59,26 +59,34 @@ function GetItemPickerResults(query)
 				label = PrioCastLocalise("UI_PICKER_BAG_ITEM", { name = tostring(item.name or ("#" .. tostring(item.id))) }) }
 		end
 	end
-	for _, companion in ipairs(ApplicationPorts.items.companions and ApplicationPorts.items.companions() or {}) do
-		if matches(companion.name) then
-			local summonName
-			if companion.spellId then summonName = select(1, GetSpellDisplayData("#" .. companion.spellId)) end
-			results[#results + 1] = { name = companion.name, icon = companion.icon, kind = "companion", rank = 0,
-				companionKind = companion.kind, companionIndex = companion.index, spellId = companion.spellId,
-				spellName = summonName and summonName or companion.name,
-				label = PrioCastLocalise(
-					companion.kind == "MOUNT" and "UI_PICKER_MOUNT" or "UI_PICKER_COMPANION",
-					{ name = tostring(companion.name or "?") }) }
-		end
-	end
+	-- Vanity companions and mounts are no longer offered: a summon is a spell the
+	-- player already has, so it belongs in the spellbook list, not a second entry.
 	return results
+end
+
+-- Professions occupy their own spellbook tabs. Matching on the tab the client
+-- reports avoids a hardcoded id list, and keeps profession abilities that do
+-- something when used (Lifeblood) available: those the player has learnt live in
+-- the class tabs, not here.
+local function IsProfessionTab(tabName)
+	tabName = tostring(tabName or "")
+	return tabName ~= "" and tabName:lower():find("profession", 1, true) ~= nil
+end
+
+-- A spell the player has learnt in a class tab is always offered. A spell that
+-- is passive cannot be cast, so it is never offered.
+function IsPickerSpellOfferable(spell)
+	if not spell or type(spell.name) ~= "string" or spell.name == "" then return false end
+	if ApplicationPorts.spellbook.isPassive and ApplicationPorts.spellbook.isPassive(spell.name, spell.id) then return false end
+	if IsProfessionTab(spell.tab) then return false end
+	return true
 end
 
 function GetSpellPickerResults(query)
 	local combined = {}
 	for _, spell in ipairs(SearchSpellCatalogue(query)) do
 		spell.kind = spell.kind or "spell"
-		combined[#combined + 1] = spell
+		if IsPickerSpellOfferable(spell) then combined[#combined + 1] = spell end
 	end
 	for _, other in ipairs(GetItemPickerResults(query)) do combined[#combined + 1] = other end
 	return combined

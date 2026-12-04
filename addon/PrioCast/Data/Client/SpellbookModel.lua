@@ -89,6 +89,7 @@ function Spellbook.new(api)
 				failed = failed + 1
 			else
 				local offset, numSlots = tabInfo.offset, tabInfo.count
+				local tabName = type(tabInfo.name) == "string" and tabInfo.name or ""
 				for slotIndex = 1, numSlots do
 					local slot = offset + slotIndex
 					local linkOk, linkInfo = pcall(self.api.getSpellLink, slot, "spell")
@@ -112,7 +113,7 @@ function Spellbook.new(api)
 							local key = name:lower()
 							local previous = self.highestRank[key]
 							if not previous or rank > previous.rank or (rank == previous.rank and id > previous.id) then
-								self.highestRank[key] = { id = id, rank = rank, name = name, icon = icon }
+								self.highestRank[key] = { id = id, rank = rank, name = name, icon = icon, tab = tabName }
 							end
 						else
 							failed = failed + 1
@@ -154,6 +155,29 @@ function Spellbook.new(api)
 
 	function service:GetCatalogue()
 		return self.catalogue
+	end
+
+	-- Learned spells plus the player's own class spells from the acquisition
+	-- catalogue, so a spell the character has not trained yet can still be added
+	-- to a rotation. Unlearnt entries are flagged and carry their level, which is
+	-- what the picker and the row tooltip report. Other classes never appear.
+	function service:GetOfferableCatalogue()
+		local combined, seen = {}, {}
+		for _, item in ipairs(self.catalogue) do
+			seen[item.name:lower()] = true
+			combined[#combined + 1] = item
+		end
+		local classToken = self.api.getClass and self.api.getClass()
+		for _, item in ipairs(CLASS_SPELL_CATALOGUE) do
+			if (not classToken or item.class == classToken) and not seen[item.name:lower()] then
+				seen[item.name:lower()] = true
+				local copy = copySpellMetadata(item)
+				copy.unlearnt = true
+				combined[#combined + 1] = copy
+			end
+		end
+		table.sort(combined, function(a, b) return tostring(a.name):lower() < tostring(b.name):lower() end)
+		return combined
 	end
 
 	function service:GetClassSpellMetadata(spellNameOrId, classToken)

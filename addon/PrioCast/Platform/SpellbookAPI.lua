@@ -30,5 +30,8 @@ WoWSpellAPI = {
 	getSpellTexture = BindWoWGlobal("GetSpellTexture"),
 	isSpellKnown = BindWoWGlobal("IsSpellKnown"),
 	isPlayerSpell = BindWoWGlobal("IsPlayerSpell"),
+	-- Present on 3.3.5a. Used only to keep passive abilities out of the picker:
+	-- they cannot be cast from a rotation row.
+	isPassiveSpell = BindWoWGlobal("IsPassiveSpell"),
 	getClass = function() return WoWUnitAPI.getClass() end,
 }

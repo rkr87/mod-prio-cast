@@ -51,9 +51,20 @@ ApplicationPorts.spellbook = {
 	scan = function(...) return Spellbook:Scan(...) end,
 	resolve = function(...) return Spellbook:Resolve(...) end,
 	isKnown = function(...) return Spellbook:IsKnown(...) end,
+	-- Passive spells cannot be cast from a rotation row, so the picker omits them.
+	isPassive = function(name, id)
+		local api = WoWSpellAPI and WoWSpellAPI.isPassiveSpell
+		if not api then return false end
+		local spelled = Spellbook:Resolve(name or "", nil) or id
+		if not spelled then return false end
+		local ok, passive = pcall(api, spelled)
+		return ok and passive == true
+	end,
 	highestRank = function(...) return Spellbook:GetHighestRank(...) end,
 	classSpellMetadata = function(...) return Spellbook:GetClassSpellMetadata(...) end,
 	catalogue = function(...) return Spellbook:GetCatalogue(...) end,
+	-- Learned spells plus this class's not-yet-trained spells, for the picker.
+	offerableCatalogue = function(...) return Spellbook:GetOfferableCatalogue(...) end,
 	rankSnapshot = function(...) return Spellbook:GetHighestRankSnapshot(...) end,
 	displayData = function(...) return Spellbook:GetDisplayData(...) end,
 	displayIcon = function(...) return Spellbook:GetDisplayIcon(...) end,

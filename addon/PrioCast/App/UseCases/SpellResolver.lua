@@ -89,10 +89,17 @@ function SpellRowLabel(spell)
 end
 function GetHighestSpellRank(spell) return ApplicationPorts.spellbook.highestRank(spell) end
 function GetSpellCatalogue() return ApplicationPorts.spellbook.catalogue() end
+-- The picker search covers the class catalogue too, so a not-yet-trained class
+-- spell can be found by name. Other classes never enter the list.
+local function GetPickerCatalogue()
+	local port = ApplicationPorts.spellbook.offerableCatalogue
+	return (port and port()) or GetSpellCatalogue()
+end
+
 function SearchSpellCatalogue(query)
 	query = TrimLowerText(query)
 	local results = {}
-	for _, item in ipairs(GetSpellCatalogue()) do
+	for _, item in ipairs(GetPickerCatalogue()) do
 		if query == "" or item.name:lower():find(query, 1, true) then results[#results + 1] = item end
 	end
 	return results
