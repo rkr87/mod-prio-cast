@@ -3515,6 +3515,54 @@ do
   H.invalidateItems()
 end
 ''')
+# A used-up item must not disable or drop its row: it stays in the list, stays
+# in the sync payload, and is flagged orange instead.
+lua.execute('''
+__missingItem = {}
+do
+  local H = PrioCastTestHooks
+  H.scanSpellbook()
+  __bagItems[0][6] = nil
+  H.invalidateItems()
+  local rows = { { spell = "item:22829", conditions = "hp(@self)<30", target = "", enabled = true } }
+  __missingItem.carried = H.isItemCarried(22829)
+  __missingItem.missing = H.isItemRowMissingItem("item:22829")
+  local syncText, count = H.buildStoredSyncText(H.serialiseRows(rows, "skip", false), rows)
+  __missingItem.sync = tostring(syncText)
+  __missingItem.count = count
+  __missingItem.flagged = H.analyseMissingItemRows(rows).any
+end
+''')
+check("an item row survives its item being used up",
+      lua.eval('__missingItem.carried == false and __missingItem.missing == true') == True
+      and lua.eval('__missingItem.sync == "[hp(@self)<30]~i22829" and __missingItem.count == 1') == True)
+# The reload/availability refresh must not write enabled=false for a row whose
+# item is missing, or the row silently turns itself off and stays off.
+lua.execute('''
+__kept = {}
+do
+  local H = PrioCastTestHooks
+  H.scanSpellbook()
+  __bagItems[0][6] = nil
+  H.invalidateItems()
+  H.resetRows()
+  H.setRotationRowSpell("item:22829", 1)
+  __kept.changed = H.refreshAvailability()
+  __kept.enabledOnly = H.serialiseRows(H.rotationRows(), "skip", true)
+  local imported = H.validateImport("[hp(@self)<30]~i22829")
+  __kept.importEnabled = imported and imported[1].enabled
+  __kept.importForced = imported and imported[1].forcedDisabled
+end
+''')
+check("a missing item row is not disabled by the availability refresh",
+      lua.eval('__kept.changed == false') == True
+      and lua.eval('__kept.enabledOnly == "[hp(@self)<30]~i22829" or __kept.enabledOnly == "~i22829"') == True)
+check("importing a list keeps a missing item row enabled",
+      lua.eval('__kept.importEnabled == true and __kept.importForced == false') == True)
+
+check("a missing item is flagged for the orange warning border",
+      lua.eval('__missingItem.flagged == true') == True)
+
 check("an owned item row survives into the sync payload",
       lua.eval('__syncCheck.knownWire == true and __syncCheck.knownToken == true') == True
       and lua.eval('__syncCheck.sync == "[hp(@self)<30]~i22829" and __syncCheck.count == 1') == True)

@@ -38,7 +38,15 @@ if testHooks then
 	testHooks.validateRotationImport = ValidateRotationImport
 	testHooks.validSpellName = ValidSpellName
 	testHooks.isSpellKnown = IsSpellKnown
+	testHooks.isItemCarried = IsItemCarried
+	testHooks.isItemRowMissingItem = IsItemRowMissingItem
+	-- Resolved lazily: ServerRuleWarnings loads after this file.
+	testHooks.analyseMissingItemRows = function(rows) return AnalyseMissingItemRows(rows) end
 	testHooks.buildStoredSyncText = BuildStoredSyncText
+	testHooks.setRotationRowSpell = function(name, index) return SetRotationRowSpell(name, index) end
+	testHooks.refreshAvailability = function() return RefreshRotationAvailabilityState() end
+	testHooks.rotationRows = function() return rotationRows end
+	testHooks.validateImport = function(text) return ValidateRotationImport(text) end
 	testHooks.parseItemWireToken = ParseItemWireToken
 	testHooks.spellRowLabel = SpellRowLabel
 	testHooks.parseRotationText = ParseRotationText
