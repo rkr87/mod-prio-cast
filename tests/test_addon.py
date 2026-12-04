@@ -165,7 +165,18 @@ function GameTooltip:ClearLines() self.lines = {}; self._hyperlink = nil end
 function GameTooltip:SetHyperlink(link) self._hyperlink = link; self.shown = true end
 function GameTooltip:SetText(text) self.title = text end
 function GameTooltip:AddLine(text, r, g, b) table.insert(self.lines, text); self._lastLineColor = { r, g, b } end
+-- Real tooltips expose NumLines and numbered text regions; item scanning reads
+-- them, so the harness must answer the same way rather than only recording.
+function GameTooltip:NumLines() return #self.lines end
 function GameTooltip:SetMinimumWidth(width) self.minWidth = width end
+function GameTooltip:SetHyperlink(link)
+    self._hyperlink = link; self.shown = true; self.lines = {}
+    local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+    self.lines[#self.lines + 1] = "Binds when picked up"
+    for i = 1, #self.lines do
+        _G["GameTooltipTextLeft" .. tostring(i)] = { GetText = function() return self.lines[i] end }
+    end
+end
 function GameTooltip:Show() self.shown = true end
 function GameTooltip:Hide() self.shown = false end
 function InvokeFilter(event, msg)
@@ -358,9 +369,14 @@ function GetInventoryItemLink(unit, slot)
     if not id then return nil end
     return "|cffffffff|Hitem:" .. id .. ":0:0:0:0:0:0:0|h[" .. ITEM_NAMES[id] .. "]|h|r"
 end
-ITEM_ON_USE = { [6948] = 8690, [5512] = 6262, [40483] = 67826, [42643] = 67670 }
-function GetItemSpell(itemId) local spellId = ITEM_ON_USE[tonumber(itemId)]; if not spellId then return nil end
-    return "On Use", spellId end
+-- Observed in game: GetItemSpell returns the use spell's NAME for a useable
+-- item, and nil for anything else. 5513 is ordinary gear and returns nil.
+ITEM_ON_USE = { [6948] = "Hearthstone", [5512] = "Healthstone", [40483] = "Gnomish Lightning Generator", [42643] = "Titanium Earthguard Chain" }
+function GetItemSpell(itemId)
+    local name = ITEM_ON_USE[tonumber(itemId)]
+    if not name then return nil end
+    return name
+end
 function GetContainerNumSlots(bag) local contents = __bagItems[bag]; if not contents then return 0 end
     local max = 0; for slot in pairs(contents) do if slot > max then max = slot end end; return max end
 function GetContainerItemLink(bag, slot)
@@ -3359,20 +3375,29 @@ check("item picker lists on-use bag items and hides unusable clutter",
       and lua.eval('__bagHasAll[5513] == nil and __bagCount == 2') == True)
 check("a spare copy of a worn item is not offered twice",
       lua.eval('__bagHasAll[6948] == nil') == True)
-# A client whose GetItemSpell reports no usable value must still list items,
-# otherwise the picker looks empty on that build.
+# GetItemSpell is the sole signal: a name means useable, nil means not. The item
+# row carries the item id, so no spell id is needed anywhere.
+lua.execute('''
+PrioCastTestHooks.invalidateItems()
+__pickerUsable = {}
+for _, it in ipairs(PrioCastTestHooks.itemPickerEquipped()) do __pickerUsable[it.id] = it.usable end
+__pickerUsableBag = {}
+for _, it in ipairs(PrioCastTestHooks.itemPickerBags()) do __pickerUsableBag[it.id] = it.usable end
+''')
+check("GetItemSpell name marks an item useable and nil does not",
+      lua.eval('__pickerUsable[6948] == true and __pickerUsableBag[5513] == nil') == True)
+
+# No fallback: when GetItemSpell cannot describe an item, it is not offered.
 lua.execute('''
 __itemSpellOriginal = GetItemSpell
-function GetItemSpell(_) return nil end
+GetItemSpell = nil
 PrioCastTestHooks.invalidateItems()
-__pickerDegraded = #PrioCastTestHooks.itemPickerEquipped()
-__pickerDegradedBags = #PrioCastTestHooks.itemPickerBags()
+__pickerNoApi = #PrioCastTestHooks.itemPickerEquipped() + #PrioCastTestHooks.itemPickerBags()
 GetItemSpell = __itemSpellOriginal
 PrioCastTestHooks.invalidateItems()
 ''')
-check("items are still listed when the client cannot report on-use spells",
-      lua.eval('__pickerDegraded >= 1 and __pickerDegradedBags >= 1') == True
-      and lua.eval('#PrioCastTestHooks.itemPickerEquipped() == 2') == True)
+check("no items are offered when GetItemSpell cannot answer",
+      lua.eval('__pickerNoApi == 0') == True)
 check("companion picker lists only vanity pets and mounts",
       lua.eval('__pickerCompanions[1].kind == "CRITTER" and __pickerCompanions[1].name == "Worg Pup"') == True
       and lua.eval('__pickerCompanions[2].kind == "MOUNT" and __pickerCompanions[2].name == "Swift Zhevra"') == True
