@@ -186,11 +186,10 @@ function BuildRotationPage(rotationPage)
 			end)
 			spell:SetScript("OnLeave", function(self)
 				if self.SetBackdropColor then self:SetBackdropColor(THEME.bg2[1], THEME.bg2[2], THEME.bg2[3], THEME.alpha.opaque) end
-				-- Restore in the same precedence the border setters use, or a red
-				-- invalid border is replaced on mouse-out. Purple outranks orange: a
-				-- missing focus stops the row working, a warning only annotates it.
-				local border = self._pcInvalidConditionBorder or self._pcFocusWarningBorder
-					or self._pcWarningBorder or THEME.border
+				-- Restore in the same precedence the border setters use: red, orange,
+				-- then purple, or mouse-out replaces a red border with a lesser one.
+				local border = self._pcInvalidConditionBorder or self._pcWarningBorder
+					or self._pcFocusWarningBorder or THEME.border
 				if self.SetBackdropBorderColor then self:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or THEME.alpha.opaque) end
 				if self._pcHoverOverlay then self._pcHoverOverlay:Hide() end
 				for _, piece in ipairs(self._pcHoverBorder or {}) do piece:Hide() end

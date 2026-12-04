@@ -123,7 +123,7 @@ function UITheme.new(theme, addonFolder, createFrame, clampNumber, getTooltip)
 					self:SetBackdropColor(fill[1], fill[2], fill[3], theme.alpha.opaque)
 				end
 				if self.SetBackdropBorderColor then
-					local border = self._pcWarningBorder or self._pcFocusWarningBorder or (self._pcDanger and theme.blockedEdge or (self._pcActive and theme.accentEdge or theme.border))
+					local border = self._pcInvalidConditionBorder or self._pcWarningBorder or self._pcFocusWarningBorder or (self._pcDanger and theme.blockedEdge or (self._pcActive and theme.accentEdge or theme.border))
 					self:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or theme.alpha.opaque)
 				end
 			end)
@@ -203,17 +203,11 @@ end
 
 _G.PrioCastModules.UITheme = UITheme
 
--- Border precedence, most severe first:
---   red    - an invalid condition, which blocks the sync outright
---   purple - a focus reference with no focus, which silently disables the row
---   orange - a warning that does not block anything: unlearnt spell, item not
---            carried, server-disabled rule
--- Purple sits above orange because a missing focus is a state the player must
--- fix to make the row work, while orange rows still sync and still cast.
+-- Border precedence, most severe first: red, then orange, then purple.
 local function RefreshWarningBorder(frame)
 	if not frame or not frame.SetBackdropBorderColor then return end
-	local edge = frame._pcInvalidConditionBorder or frame._pcFocusWarningBorder
-		or frame._pcWarningBorder or (frame._pcActive and THEME.accentEdge or THEME.border)
+	local edge = frame._pcInvalidConditionBorder or frame._pcWarningBorder
+		or frame._pcFocusWarningBorder or (frame._pcActive and THEME.accentEdge or THEME.border)
 	frame:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4] or THEME.alpha.opaque)
 end
 
@@ -229,9 +223,6 @@ function SetInvalidConditionBorder(frame, warned)
 	RefreshWarningBorder(frame)
 end
 
--- `serverPriority` is retained for call sites that suppressed purple behind a
--- warning. Precedence now lives in one place, so the flag is ignored there and
--- purple wins whenever focus is genuinely missing.
 function SetFocusWarningBorder(frame, warned)
 	if not frame then return end
 	frame._pcFocusWarningBorder = warned and THEME.focusPurple or nil
