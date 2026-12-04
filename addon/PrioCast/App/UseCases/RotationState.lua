@@ -50,6 +50,8 @@ if testHooks then
 	testHooks.showSpellButtonTooltip = function(button, text) return ShowSpellButtonTooltip(button, text) end
 	testHooks.pickerTooltipAction = function(entry) return CreatePickerEntryTooltipAction(entry) end
 	testHooks.themeColour = function(name) return THEME[name] or THEME.text end
+	testHooks.isPickerSpellOfferable = function(spell) return IsPickerSpellOfferable(spell) end
+	testHooks.spellPickerResults = function(query) return GetSpellPickerResults(query) end
 	testHooks.parseItemWireToken = ParseItemWireToken
 	testHooks.spellRowLabel = SpellRowLabel
 	testHooks.parseRotationText = ParseRotationText

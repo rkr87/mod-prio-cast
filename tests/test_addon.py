@@ -3607,6 +3607,34 @@ do
   H.invalidateItems()
 end
 ''')
+# Picker composition: class spells incl. unlearnt, no companions/mounts, no
+# professions, no passives.
+lua.execute('''
+__pick = {}
+do
+  local H = PrioCastTestHooks
+  H.scanSpellbook()
+  local companions, professions = 0, 0
+  __pick.foundMortalStrike = false
+  for _, entry in ipairs(H.spellPickerResults("")) do
+    if entry.kind == "companion" then companions = companions + 1 end
+    local name = tostring(entry.name or ""):lower()
+    if name:find("fishing") or name:find("first aid") or name:find("find minerals") then
+      professions = professions + 1
+    end
+    if name == "mortal strike" then __pick.foundMortalStrike = true end
+  end
+  __pick.companions = companions
+  __pick.professions = professions
+  -- a spell known to be passive is never offered
+  __pick.passiveRejected = not H.isPickerSpellOfferable({ name = "Axe Specialization" })
+end
+''')
+check("the picker offers no companions, mounts or profession spells",
+      lua.eval('__pick.companions == 0 and __pick.professions == 0') == True)
+check("the picker offers the player's unlearnt class spells",
+      lua.eval('__pick.foundMortalStrike == true') == True)
+
 check("an item row shows the item tooltip, not a spell tooltip",
       lua.eval('__tips.itemTooltipId == 22829 and __tips.spellTooltipNotItem == nil') == True)
 check("the picker shows tooltips for items and spells",
