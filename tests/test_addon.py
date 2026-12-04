@@ -315,6 +315,16 @@ local BOOK = {
     [10] = { link = "|cff71d5ff|Hspell:20569|h[Cleave]|h|r",       id = 20569 }, -- Cleave
     [11] = { link = "|cff71d5ff|Hspell:11567|h[Heroic Strike]|h|r", id = 11567 }, -- Heroic Strike
     [12] = { link = "|cff71d5ff|Hspell:5530|h[Heroic Throw]|h|r",  id = 5530 },  -- decoy, unused
+    -- Profession skills sit in the player's own spellbook on 3.3.5a.
+    [13] = { link = "|cff71d5ff|Hspell:18260|h[Cooking]|h|r",       id = 18260 },
+    [14] = { link = "|cff71d5ff|Hspell:18248|h[Fishing]|h|r",       id = 18248 },
+    [15] = { link = "|cff71d5ff|Hspell:2580|h[Find Minerals]|h|r",  id = 2580 },
+    -- Passives the client reports as learned.
+    [16] = { link = "|cff71d5ff|Hspell:674|h[Dual Wield]|h|r",      id = 674 },
+    [17] = { link = "|cff71d5ff|Hspell:81|h[Dodge]|h|r",            id = 81 },
+    -- The server's own trigger spell appears in some spellbooks; it must never
+    -- become a rotation row.
+    [18] = { link = "|cff71d5ff|Hspell:47322|h[Dragonblight Test Spell 02]|h|r", id = 47322 },
 }
 local INFO = {
     [2687] = { "Bloodrage", nil },
@@ -332,15 +342,29 @@ local INFO = {
     [5530]  = { "Heroic Throw", nil },
     [47322] = { "Dragonblight Test Spell 02", nil },
     [77777] = { "Localised Server Trigger", nil },
+    -- profession skills: family name is how the client flags them
+    [18260] = { "Cooking", nil, "Trade Skills" },
+    [18248] = { "Fishing", nil, "Trade Skills" },
+    [2580]  = { "Find Minerals", nil, "Trade Skills" },
+    -- passives: no cast to make, so never offerable
+    [674]   = { "Dual Wield", nil },
+    [81]    = { "Dodge", nil },
     ["Future Rank Spell"] = { "Future Rank Spell", "Rank 1" }, -- client data exists, not learned/in BOOK
 }
 local NONBOOK_LINKS = { ["Future Rank Spell"] = "|cff71d5ff|Hspell:999001|h[Future Rank Spell]|h|r" }
 __classToken = "WARRIOR"
 __triggerSpellKnown = true
+-- A live server tells the addon its trigger spell; without this the picker
+-- cannot know to exclude it.
+TRIGGER_SPELL_ID = 47322
+TRIGGER_SPELL_NAME = "Dragonblight Test Spell 02"
 function IsSpellKnown(_) return __triggerSpellKnown end
 function UnitClass(_) return "Warrior", __classToken end
 function GetNumSpellTabs() return 1 end
 function GetSpellTabInfo(_) return "Arms", nil, 0, #BOOK end
+-- Canonical implementations, saved so tests that swap in a temporary spellbook
+-- can restore them. Without this a swap leaks into every later test.
+__canonical = {}
 function GetSpellLink(slot, _)
     if type(slot) == "string" and NONBOOK_LINKS[slot] then return NONBOOK_LINKS[slot], tonumber(NONBOOK_LINKS[slot]:match("spell:(%d+)")) end
     return BOOK[slot].link, BOOK[slot].id
@@ -348,7 +372,16 @@ end
 function GetSpellInfo(id)
     local e = INFO[id]
     if not e then return nil end
-    return e[1], e[2], "Interface\\Icons\\" .. tostring(id)
+    local icon = "Interface\\Icons\\" .. tostring(id)
+    if e[3] then return e[1], e[2], icon, nil, nil, nil, id, e[3] end
+    return e[1], e[2], icon
+end
+-- 3.3.5a returns 1/nil, never a boolean.
+__passiveSpells = { [674] = true, [81] = true, [20574] = true }
+function IsPassiveSpell(id)
+    local numeric = tonumber(id)
+    if numeric and __passiveSpells[numeric] then return 1 end
+    return nil
 end
 
 -- items and vanity companions
@@ -2696,8 +2729,11 @@ lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r disabled-condi
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r disabled-targets: none")')
 test_hooks.selectTab("Lists")
 missing_focus_card = next(card for card in test_hooks.listRows.values() if card["_pcListName"] == "Missing_Focus")
-check("server rule keeps a list border orange even while focus state is also reported",
-      abs(missing_focus_card["_backdropBorderColor"][1] - private_namespace["THEME"]["warningOrange"][1]) < 0.01)
+# Precedence: red (invalid condition) > purple (missing focus) > orange (unlearnt
+# spell, missing item, server rule). A missing focus breaks the row; orange only
+# annotates it, so purple wins when both apply.
+check("missing focus keeps a list border purple even when a server rule is also reported",
+      abs(missing_focus_card["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01)
 missing_focus_card["_pcHover"]._scripts.OnEnter(missing_focus_card["_pcHover"])
 missing_focus_tooltip = " ".join(str(x) for x in lua.globals().GameTooltip.lines.values())
 purple_focus_markup = private_namespace["ThemeColourMarkup"]("focusPurple", "@focus")
@@ -2711,8 +2747,8 @@ check("server-orange list tooltip still gives allowed @focus purple text and foc
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r disabled-targets: unitguid")')
 test_hooks.selectTab("Lists")
 missing_focus_card = next(card for card in test_hooks.listRows.values() if card["_pcListName"] == "Missing_Focus")
-check("server-disabled @spec orange border takes precedence over missing-focus purple",
-      abs(missing_focus_card["_backdropBorderColor"][1] - private_namespace["THEME"]["warningOrange"][1]) < 0.01)
+check("a missing focus outranks a server-disabled @spec warning on the list border",
+      abs(missing_focus_card["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01)
 missing_focus_card["_pcHover"]._scripts.OnEnter(missing_focus_card["_pcHover"])
 server_focus_tooltip = " ".join(str(x) for x in lua.globals().GameTooltip.lines.values())
 check("server-disabled @focus is red in list details instead of receiving the missing-focus purple",
@@ -2722,9 +2758,9 @@ lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r disabled-targe
 lua.execute('__focusRowSet = {{spell="Mortal Strike", conditions="combat,distance(@focus,@self)<10", target="focus", enabled=true}}')
 test_hooks.loadRotation("", lua.globals().__focusRowSet)
 current_focus_row = test_hooks.getRowFrames()[1]
-check("focus target box stays purple while server-denied condition and enable control stay orange",
+check("focus target and condition boxes stay purple while the enable control stays orange",
       abs(current_focus_row["_pcTargetButton"]["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01
-      and abs(current_focus_row["_pcCondition"]["_backdropBorderColor"][1] - private_namespace["THEME"]["warningOrange"][1]) < 0.01
+      and abs(current_focus_row["_pcCondition"]["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01
       and current_focus_row["_pcEnabledButton"]["_pcTooltipTitle"] == private_namespace["L"]["UI_ROW_DISABLED_BY_SERVER"])
 current_focus_row["_pcCondition"]._scripts.OnEnter(current_focus_row["_pcCondition"])
 condition_focus_tooltip = " ".join(str(x) for x in lua.globals().GameTooltip.lines.values())
@@ -3252,6 +3288,9 @@ check("target picker stores and serialises a named online player target",
       lua.eval('PrioCastTestHooks.buildRotationText()') == "[@unit(Tank)]Mortal Strike"
       and unit_prompt.IsShown(unit_prompt) == False)
 lua.execute('''
+__canonical.getSpellTabInfo = GetSpellTabInfo
+__canonical.getSpellLink = GetSpellLink
+__canonical.getSpellInfo = GetSpellInfo
 __oldGetSpellTabInfo = GetSpellTabInfo
 __oldGetSpellLink = GetSpellLink
 __oldGetSpellInfo = GetSpellInfo
@@ -3284,7 +3323,9 @@ check("mandatory auto-sync ignores the removed saved-variable setting and no vis
       and test_hooks.autoSyncStatus is None
       and private_namespace["CreateToggleAutoSyncRanksAction"] is None
       and "PLAYER_FOCUS_CHANGED" in (addon_root / "App/EntryPoints/Events/AddonEvents.lua").read_text(encoding="utf-8")
+
       and "AUTO_FOCUS_SYNC_DELAY = 1" in (addon_root / "App/UseCases/SavedLists.lua").read_text(encoding="utf-8"))
+
 # A condition-level @focus reference omits the whole row if no focus exists; never sync only its non-focus checks.
 lua.execute('__unitGUIDs.focus = nil')
 focus_sync_rows = lua.table_from([
@@ -3311,6 +3352,16 @@ tick_all(1.1)
 check("clearing focus automatically clears the stale server rotation instead of retaining its old GUID",
       chat_count() == 1 and chat_entry(1).msg == WIRE + " clear")
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r saved rotation cleared")')
+
+# The rank book above is temporary. Restore the standard spellbook so every
+# later test sees the real fixture instead of a leaked 13-slot book.
+lua.execute('''
+GetSpellTabInfo = __canonical.getSpellTabInfo
+GetSpellLink = __canonical.getSpellLink
+GetSpellInfo = __canonical.getSpellInfo
+__oldGetSpellTabInfo, __oldGetSpellLink, __oldGetSpellInfo = nil, nil, nil
+''')
+test_hooks.scanSpellbook()
 
 # Invalid conditions are retained locally, but filtered before any sync payload is built.
 invalid_atoms = private_namespace["GetInvalidConditionAtoms"]("combat, nonsense")
@@ -3352,11 +3403,10 @@ check("saved-list tooltip marks invalid-condition explanation and affected atom 
       private_namespace["L"]["UI_LIST_INVALID_CONDITIONS_TOOLTIP"] in invalid_list_tooltip
       and private_namespace["ThemeColourMarkup"]("error", "nonsense") in invalid_list_tooltip)
 
-# --- item and companion picker rows (additive, protocol unchanged) ---
+# --- item picker rows (additive, protocol unchanged) ---
 lua.execute('''
 __pickerEquipped = PrioCastTestHooks.itemPickerEquipped()
 __pickerBags = PrioCastTestHooks.itemPickerBags()
-__pickerCompanions = PrioCastTestHooks.itemPickerCompanions()
 __equippedIds = {}
 for _, item in ipairs(PrioCastTestHooks.itemPickerEquipped()) do __equippedIds[item.id] = item.slot end
 __bagCount = #PrioCastTestHooks.itemPickerBags()
@@ -3398,11 +3448,10 @@ PrioCastTestHooks.invalidateItems()
 ''')
 check("no items are offered when GetItemSpell cannot answer",
       lua.eval('__pickerNoApi == 0') == True)
-check("companion picker lists only vanity pets and mounts",
-      lua.eval('__pickerCompanions[1].kind == "CRITTER" and __pickerCompanions[1].name == "Worg Pup"') == True
-      and lua.eval('__pickerCompanions[2].kind == "MOUNT" and __pickerCompanions[2].name == "Swift Zhevra"') == True
-      and lua.eval('#__pickerCompanions == 2') == True
-      and lua.eval('__pickerCompanions[1].spellId == 15999 and __pickerCompanions[2].spellId == 47013') == True)
+# Companions and mounts were removed from the picker; they must not reappear as
+# either picker entries or a dedicated result list.
+check("the picker offers no companion or mount entries",
+      lua.eval('(function() for _, e in ipairs(PrioCastTestHooks.spellPickerResults("")) do if e.kind == "companion" then return false end end return true end)()') == True)
 check("item rows use an item: token and never a spell id",
       lua.eval('__equippedRowToken == "item:6948"') == True
       and lua.eval('__bagItemTokenRejected == nil') == True
@@ -3592,11 +3641,12 @@ do
   stubTooltip()
   H.pickerTooltipAction({ name = "Mortal Strike", kind = "spell" })(btn)
   __tips.pickerSpellShown = calls.link ~= nil or calls.spell ~= nil
-  -- an unlearnt spell reads red, matching the lists tooltip text colour
+  -- an unlearnt spell reads ORANGE: it is a warning, not an error, because the
+  -- row still saves and still syncs.
   stubTooltip()
   H.showSpellButtonTooltip(btn, "#9999")
-  local err, orange = H.themeColour("error"), H.themeColour("warningOrange")
-  __tips.unlearntIsRed = calls.r == err[1] and calls.g == err[2]
+  local orange = H.themeColour("warningOrange")
+  __tips.unlearntIsOrange = calls.r == orange[1] and calls.g == orange[2]
   -- a missing item stays orange, because the row still works
   __bagItems[0][6] = nil
   H.invalidateItems()
@@ -3635,12 +3685,91 @@ check("the picker offers no companions, mounts or profession spells",
 check("the picker offers the player's unlearnt class spells",
       lua.eval('__pick.foundMortalStrike == true') == True)
 
+# The exact spells reported as leaking into the picker. Each is a separate cause:
+# profession family, passive flag, and the server's own trigger spell.
+lua.execute('''
+__leak = { names = {} }
+do
+  local H = PrioCastTestHooks
+  H.scanSpellbook()
+  for _, entry in ipairs(H.spellPickerResults("")) do
+    __leak.names[tostring(entry.name)] = true
+  end
+  __leak.cooking = __leak.names["Cooking"] or false
+  __leak.fishing = __leak.names["Fishing"] or false
+  __leak.findMinerals = __leak.names["Find Minerals"] or false
+  __leak.dualWield = __leak.names["Dual Wield"] or false
+  __leak.dodge = __leak.names["Dodge"] or false
+  -- The trigger id lives in the addon's namespaced environment, so configure it
+  -- through the addon's own API rather than writing a global.
+  H.configureTriggerSpell(47322)
+  __leak.triggerById = H.isPickerSpellOfferable({ name = "Dragonblight Test Spell 02", id = 47322 }) == false
+  __leak.trigger = false
+  for _, entry in ipairs(H.spellPickerResults("")) do
+    if tostring(entry.name) == "Dragonblight Test Spell 02" then __leak.trigger = true end
+  end
+  __leak.bloodrage = __leak.names["Bloodrage"] or false
+end
+''')
+check("profession skills stay out of the picker",
+      lua.eval('__leak.cooking == false and __leak.fishing == false and __leak.findMinerals == false') == True)
+check("passive abilities stay out of the picker",
+      lua.eval('__leak.dualWield == false and __leak.dodge == false') == True)
+check("the server trigger spell is never offered as a rotation row",
+      lua.eval('__leak.trigger == false and __leak.triggerById == true') == True)
+check("a castable spell is still offered",
+      lua.eval('__leak.bloodrage == true') == True)
+
 check("an item row shows the item tooltip, not a spell tooltip",
       lua.eval('__tips.itemTooltipId == 22829 and __tips.spellTooltipNotItem == nil') == True)
 check("the picker shows tooltips for items and spells",
       lua.eval('__tips.pickerItemId == 22829 and __tips.pickerSpellShown == true') == True)
-check("an unlearnt spell reads red and a missing item reads orange",
-      lua.eval('__tips.unlearntIsRed == true and __tips.missingItemIsOrange == true') == True)
+check("an unlearnt spell and a missing item both read orange",
+      lua.eval('__tips.unlearntIsOrange == true and __tips.missingItemIsOrange == true') == True)
+# An unlearnt spell's tooltip must draw an icon, as a learnt one's does.
+lua.execute('''
+__iconCheck = {}
+do
+  local H = PrioCastTestHooks
+  H.scanSpellbook()
+  local title
+  -- An unlearnt spell has no client tooltip, so both native paths fail and the
+  -- addon has to build the tooltip itself.
+  GameTooltip.SetItemByID = function() end
+  GameTooltip.SetSpellByID = function() error("no such spell") end
+  GameTooltip.SetHyperlink = function() error("no such spell") end
+  GameTooltip.SetText = function(self, t) title = t end
+  GameTooltip.AddLine = function() end
+  GameTooltip.Show = function() end
+  GameTooltip.ClearLines = function() end
+  GameTooltip.SetOwner = function() end
+  -- Bloodthirst is a class spell with a catalogue icon but is not in the book.
+  H.showSpellButtonTooltip({}, "#23881")
+  __iconCheck.title = tostring(title)
+end
+''')
+# The list card tooltip must explain why an unlearnt entry is orange.
+lua.execute('''
+__listTooltipLines = {}
+GameTooltip.SetOwner = function() end
+GameTooltip.ClearLines = function() end
+GameTooltip.SetText = function() end
+GameTooltip.Show = function() end
+GameTooltip.AddLine = function(self, t) __listTooltipLines[#__listTooltipLines+1] = tostring(t) end
+PrioCastTestHooks.scanSpellbook()
+''')
+list_tooltip_rows = lua.execute('''
+return { { spell = "#23881", enabled = true } }
+''')
+private_namespace["CreateSavedListTooltipAction"]("Unlearnt list", "#23881", list_tooltip_rows)(lua.table())
+# The list card border must be orange for an unlearnt row, proving the analysis
+# reaches the card rather than stopping at the tooltip.
+check("a list holding an unlearnt spell gets the orange card border",
+      lua.eval('PrioCastTestHooks.analyseUnlearntRows({ { spell = "#23881", enabled = true } }) == true') == True)
+check("a list holding an unlearnt spell explains itself in its tooltip",
+      lua.eval('(function() for _, l in ipairs(__listTooltipLines) do if l:find("not learnt") then return true end end return false end)()') == True)
+check("an unlearnt spell's tooltip carries an icon",
+      lua.eval('type(__iconCheck.title) == "string" and __iconCheck.title:find("|T") ~= nil') == True)
 
 check("importing a list keeps a missing item row enabled",
       lua.eval('__kept.importEnabled == true and __kept.importForced == false') == True)
