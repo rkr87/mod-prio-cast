@@ -203,9 +203,17 @@ end
 
 _G.PrioCastModules.UITheme = UITheme
 
+-- Border precedence, most severe first:
+--   red    - an invalid condition, which blocks the sync outright
+--   purple - a focus reference with no focus, which silently disables the row
+--   orange - a warning that does not block anything: unlearnt spell, item not
+--            carried, server-disabled rule
+-- Purple sits above orange because a missing focus is a state the player must
+-- fix to make the row work, while orange rows still sync and still cast.
 local function RefreshWarningBorder(frame)
 	if not frame or not frame.SetBackdropBorderColor then return end
-	local edge = frame._pcInvalidConditionBorder or frame._pcWarningBorder or frame._pcFocusWarningBorder or (frame._pcActive and THEME.accentEdge or THEME.border)
+	local edge = frame._pcInvalidConditionBorder or frame._pcFocusWarningBorder
+		or frame._pcWarningBorder or (frame._pcActive and THEME.accentEdge or THEME.border)
 	frame:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4] or THEME.alpha.opaque)
 end
 
@@ -221,8 +229,11 @@ function SetInvalidConditionBorder(frame, warned)
 	RefreshWarningBorder(frame)
 end
 
-function SetFocusWarningBorder(frame, warned, serverPriority)
+-- `serverPriority` is retained for call sites that suppressed purple behind a
+-- warning. Precedence now lives in one place, so the flag is ignored there and
+-- purple wins whenever focus is genuinely missing.
+function SetFocusWarningBorder(frame, warned)
 	if not frame then return end
-	frame._pcFocusWarningBorder = warned and not serverPriority and THEME.focusPurple or nil
+	frame._pcFocusWarningBorder = warned and THEME.focusPurple or nil
 	RefreshWarningBorder(frame)
 end

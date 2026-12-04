@@ -131,8 +131,8 @@ function BuildRotationPage(rotationPage)
 				if (serverWarning.any or missingItem) and savedEnabled then
 					enabledFill:SetVertexColor(THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], THEME.alpha.opaque)
 				elseif hasSpell and not known and not missingItem then
-					-- An unlearnt spell cannot be enabled at all: the tick is grey and
-					-- clicks are refused, exactly as before items existed.
+					-- An unlearnt spell cannot be enabled at all, so the tick stays grey
+					-- and clicks are refused, exactly as before items existed.
 					enabledFill:SetVertexColor(THEME.disabled[1], THEME.disabled[2], THEME.disabled[3], THEME.alpha.opaque)
 				elseif missingFocus then
 					enabledFill:SetVertexColor(THEME.focusPurple[1], THEME.focusPurple[2], THEME.focusPurple[3], THEME.alpha.opaque)
@@ -247,16 +247,19 @@ function BuildRotationPage(rotationPage)
 			local targetUsesFocus = TrimLowerText(rowData and rowData.target or "") == "focus"
 			SetInvalidConditionBorder(row._pcCondition, invalid.any)
 			SetServerRuleWarningBorder(row._pcCondition, #warning.conditions > 0 or warning.conditionTarget)
-			SetFocusWarningBorder(row._pcCondition, missingFocus and conditionUsesFocus, invalid.any or #warning.conditions > 0 or warning.conditionTarget)
+			-- Purple wins over orange: a missing focus stops the row working, while
+			-- an unlearnt spell or server rule only annotates it.
+			SetFocusWarningBorder(row._pcCondition, missingFocus and conditionUsesFocus)
 			SetServerRuleWarningBorder(row._pcTargetButton, warning.target)
-			SetFocusWarningBorder(row._pcTargetButton, missingFocus and targetUsesFocus, warning.target or warning.focusDisabled)
+			SetFocusWarningBorder(row._pcTargetButton, missingFocus and targetUsesFocus)
 			local spellText = rowData and TrimText(rowData.spell or "") or ""
-			-- Three distinct states on the spell button: red for a spell the player
-			-- has not learnt, orange for an item they are not carrying (the row
-			-- still works and still syncs), and no border when the row is fine.
+			-- Both "not learnt" and "item not carried" are warnings: the row is kept
+			-- and synced either way, so both read orange. Red is reserved for
+			-- invalid conditions, which do block a sync.
 			local missingItem = spellText ~= "" and IsItemRowMissingItem(spellText)
-			SetInvalidConditionBorder(row._pcSpellButton, spellText ~= "" and not IsSpellKnown(spellText) and not missingItem)
-			SetServerRuleWarningBorder(row._pcSpellButton, missingItem)
+			local unlearnt = spellText ~= "" and not IsSpellKnown(spellText) and not missingItem
+			SetInvalidConditionBorder(row._pcSpellButton, false)
+			SetServerRuleWarningBorder(row._pcSpellButton, missingItem or unlearnt)
 			if row._pcTargetButton then
 				local body = TARGET_HELP
 				if targetUsesFocus and missingFocus and not warning.focusDisabled then body = body .. "\n" .. ThemeColourMarkup("focusPurple", L.UI_CONDITION_FOCUS_MISSING_NOTE) end
