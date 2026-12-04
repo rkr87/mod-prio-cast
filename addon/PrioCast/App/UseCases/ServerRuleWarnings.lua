@@ -98,6 +98,20 @@ function GetServerDisabledRuleWarning(row)
 	return warning
 end
 
+-- Rows naming a spell the player has not learnt. Like a missing item these do
+-- not block a sync, so the list border and tooltip report them as warnings.
+function AnalyseUnlearntRows(rows)
+	-- Initialise force-disables an unlearnt row, so the enabled flag cannot be
+	-- used as the filter here: it would exclude exactly the rows we are looking
+	-- for and this check could never fire. forcedDisabled is set only for a
+	-- named spell the player does not know and that is not a missing item.
+	for _, row in ipairs(InitialiseRotationRows(type(rows) == "table" and rows or {})) do
+		local spell = TrimText(row.spell or "")
+		if spell ~= "" and row.forcedDisabled == true and not IsItemRowMissingItem(spell) then return true end
+	end
+	return false
+end
+
 -- Rows naming an item the player is not carrying. They stay in the rotation and
 -- stay synced; the list tooltip flags them in orange like an unlearnt spell.
 function AnalyseMissingItemRows(rows)
