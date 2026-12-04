@@ -36,6 +36,11 @@ if testHooks then
 	testHooks.serialiseRows = function(rows, mode, enabledOnly) return SerialiseRotationRows(rows, mode, enabledOnly) end
 	testHooks.resetRows = function() for i = #rotationRows, 1, -1 do rotationRows[i] = nil end rotationRows[1] = { spell = "", conditions = "", target = "" } end
 	testHooks.validateRotationImport = ValidateRotationImport
+	testHooks.validSpellName = ValidSpellName
+	testHooks.parseItemWireToken = ParseItemWireToken
+	testHooks.spellRowLabel = SpellRowLabel
+	testHooks.parseRotationText = ParseRotationText
+	testHooks.resolveImportedSpellNames = ResolveImportedSpellNames
 	testHooks.targetSpecs = TARGETS
 	testHooks.targetLabels = TARGET_LABELS
 	testHooks.listDisplayIcon = function(...) return ApplicationPorts.macroIcons.display(...) end

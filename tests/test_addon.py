@@ -355,7 +355,7 @@ end
 __equippedItems = { [13] = 6948, [2] = 42643 }
 __bagItems = { [0] = { [1] = 5512, [2] = 5512, [3] = 40483, [4] = 5513, [5] = 6948 } }
 __companions = { CRITTER = { { name = "Worg Pup", icon = "Interface\\Icons\\WorgPup", spellId = 15999 } }, MOUNT = { { name = "Swift Zhevra", icon = "Interface\\Icons\\Zhevra", spellId = 47013 } } }
-ITEM_NAMES = { [6948] = "Hearthstone", [5512] = "Healthstone", [40483] = "Gnomish Lightning Generator", [5513] = "Mana Agate", [42643] = "Titanium Earthguard Chain" }
+ITEM_NAMES = { [6948] = "Hearthstone", [5512] = "Healthstone", [40483] = "Gnomish Lightning Generator", [5513] = "Mana Agate", [42643] = "Titanium Earthguard Chain", [22829] = "Super Healing Potion" }
 ITEM_ICONS = { [6948] = "Interface\\Icons\\INV_Misc_Rune_01", [5512] = "Interface\\Icons\\INV_Stone_04", [40483] = "Interface\\Icons\\INV_Gizmo_02", [42643] = "Interface\\Icons\\INV_Jewelcrafting_Titanium" }
 function GetItemInfo(itemId)
     local id = tonumber(itemId)
@@ -371,7 +371,7 @@ function GetInventoryItemLink(unit, slot)
 end
 -- Observed in game: GetItemSpell returns the use spell's NAME for a useable
 -- item, and nil for anything else. 5513 is ordinary gear and returns nil.
-ITEM_ON_USE = { [6948] = "Hearthstone", [5512] = "Healthstone", [40483] = "Gnomish Lightning Generator", [42643] = "Titanium Earthguard Chain" }
+ITEM_ON_USE = { [6948] = "Hearthstone", [5512] = "Healthstone", [40483] = "Gnomish Lightning Generator", [42643] = "Titanium Earthguard Chain", [22829] = "Healing Potion" }
 function GetItemSpell(itemId)
     local name = ITEM_ON_USE[tonumber(itemId)]
     if not name then return nil end
@@ -3457,6 +3457,37 @@ check("a worn necklace travels as an item row, not as its on-use spell",
       lua.eval('__necklacePayload == "[combat]~i42643"') == True
       and lua.eval('__necklacePayload:find("67670", 1, true) == nil') == True
       and lua.eval('__necklaceKnown == true') == True)
+# The editor stores "item:<id>" and the wire carries "~i<id>". Both must pass
+# validation, or saving a rotation with an item row fails.
+lua.execute('''
+__saveCheck = {}
+do
+  local H = PrioCastTestHooks
+  __saveCheck.wireValid = H.validSpellName("~i22829")
+  __saveCheck.draftValid = H.validSpellName("item:22829")
+  __saveCheck.spellStillRejected = H.validSpellName("~not an item")
+  -- The same text Save validates: serialise a draft row, then validate it.
+  local rows = { { spell = "item:22829", conditions = "", target = "", enabled = true } }
+  local text = H.serialiseRows(rows, "skip", false)
+  __saveCheck.wire = text
+  local _, _, why = H.validateRotationImport(text)
+  __saveCheck.saveReason = why and why.localisationKey or nil
+  -- A wire token imported back becomes the editor form again.
+  local imported = H.parseRotationText("~i22829")
+  H.resolveImportedSpellNames(imported)
+  __saveCheck.imported = imported[1].spell
+  __saveCheck.relabel = H.spellRowLabel("item:22829")
+end
+''')
+check("an item row can be saved and reimported",
+      lua.eval('__saveCheck.saveReason == nil and __saveCheck.wire == "~i22829"') == True
+      and lua.eval('__saveCheck.imported == "item:22829"') == True)
+check("item rows are valid names while stray markers are not",
+      lua.eval('__saveCheck.wireValid == true and __saveCheck.draftValid == true') == True
+      and lua.eval('__saveCheck.spellStillRejected == false') == True)
+check("an item row displays the item name, not its token",
+      lua.eval('__saveCheck.relabel == "Super Healing Potion"') == True)
+
 check("item rows are usable only while owned or equipped",
       lua.eval('__itemKnownEquipped == true and __itemKnownBagged == true and __itemKnownAbsent == false') == True)
 
