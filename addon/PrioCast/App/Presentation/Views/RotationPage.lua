@@ -145,7 +145,7 @@ function BuildRotationPage(rotationPage)
 			local spell = UI.CreateButton(row, "PrioCastSpellButton" .. rowIndex)
 			UI.ThemeButton(spell, false); UI.AddHoverBorder(spell)
 			spell:SetSize(125, 23); spell:SetPoint("LEFT", row, "LEFT", 74, 0)
-			spell:SetText(rowData.spell ~= "" and rowData.spell or L.UI_SPELL_BUTTON_PLACEHOLDER)
+			spell:SetText(rowData.spell ~= "" and SpellRowLabel(rowData.spell) or L.UI_SPELL_BUTTON_PLACEHOLDER)
 			if spell.CreateTexture then
 				local tex = spell:CreateTexture(nil, "ARTWORK")
 				tex:SetSize(16, 16); tex:SetPoint("LEFT", spell, "LEFT", 4, 0)
