@@ -94,6 +94,8 @@ namespace PrioCast::Server
     // The item's first on-use spell, or 0 when it has none. Lets the caller
     // check cooldowns and report a reason before the core takes over.
     uint32_t ItemOnUseSpell(Player* player, uint32_t itemId);
+    // Works with either Player::HasSpellCooldown or SpellHistory::HasCooldown.
+    bool ItemSpellOnCooldown(Player* player, uint32_t spellId);
     UseItemResult UseOwnedItem(Player* player, uint32_t itemId, Unit* target);
     char const* UseItemResultName(UseItemResult result);
     char const* CastResultName(SpellCastResult result);

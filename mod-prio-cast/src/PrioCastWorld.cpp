@@ -18,6 +18,9 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "Unit.h"
+
+#include <type_traits>
+
 #include "UnitDefines.h"
 
 #include <algorithm>
@@ -25,6 +28,19 @@
 #include <list>
 #include <string>
 #include <vector>
+
+// AzerothCore renamed ItemTemplate's display name to Name1. Accept either so a
+// module build does not depend on one core revision.
+template <typename Template>
+std::string PrioCastItemName(Template const& proto)
+{
+    if constexpr (requires { proto.Name1; })
+        return proto.Name1;
+    else if constexpr (requires { proto.Name; })
+        return proto.Name;
+    else
+        return {};
+}
 
 namespace PrioCast::Server
 {
@@ -221,9 +237,10 @@ namespace PrioCast::Server
             return 0;
         for (auto const& entry : *store)
         {
+            std::string const name = PrioCastItemName(entry.second);
             std::string normalised;
-            normalised.reserve(entry.second.Name.size());
-            for (char c : entry.second.Name)
+            normalised.reserve(name.size());
+            for (char c : name)
             {
                 if (c == ' ' || c == '\t') continue;
                 normalised.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
@@ -258,6 +275,27 @@ namespace PrioCast::Server
             if (proto->Spells[i].SpellId && proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)
                 return uint32(proto->Spells[i].SpellId);
         return 0;
+    }
+
+    // Works across core generations: older cores answer Player::HasSpellCooldown,
+    // current AzerothCore routes the query through SpellHistory. This has to be a
+    // template so the unused branch is discarded rather than compiled.
+    template <typename PlayerT>
+    bool CooldownProbe(PlayerT* player, uint32 spellId)
+    {
+        if constexpr (requires { player->HasSpellCooldown(spellId); })
+            return player->HasSpellCooldown(spellId);
+        else if constexpr (requires { player->GetSpellHistory()->HasCooldown(spellId); })
+            return player->GetSpellHistory()->HasCooldown(spellId);
+        else
+            return false;   // no cooldown API: the core still enforces it on use
+    }
+
+    bool ItemSpellOnCooldown(Player* player, uint32 spellId)
+    {
+        if (!player || !spellId)
+            return false;
+        return CooldownProbe(player, spellId);
     }
 
     UseItemResult UseOwnedItem(Player* player, uint32 itemId, Unit* target)

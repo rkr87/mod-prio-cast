@@ -1208,9 +1208,9 @@ static bool EvaluatePayload(Player* player, uint64 guid)
                     CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item has no on-use effect, skipped");
                     continue;
                 }
-                // HasCooldown also accepts a raw spell id, so the gate still
-                // applies when the spell row is not loaded in the spell manager.
-                if (player->GetSpellHistory()->HasCooldown(onUse, e.itemId))
+                // Routed through a helper so the gate builds on cores with
+                // either HasSpellCooldown or SpellHistory.
+                if (ItemSpellOnCooldown(player, onUse))
                 {
                     CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item on cooldown, skipped");
                     continue;
