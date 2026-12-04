@@ -46,6 +46,7 @@ end
 RotationRows = _G.PrioCastModules.RotationRows.new({
 	trim = TrimText,
 	isSpellKnown = IsSpellKnown,
+	rowMissingItem = IsItemRowMissingItem,
 	parseItemRowToken = ParseItemRowToken,
 	entryLimit = RotationEntryLimit,
 	splitConditionGroups = SplitConditionGroups,
@@ -71,7 +72,9 @@ function ValidateRotationImport(text)
 	for i, row in ipairs(rows) do
 		if not row.spell or TrimText(row.spell) == "" then return RotationImportError("UI_IMPORT_ENTRY_NO_SPELL", { entry = i }) end
 		if not ValidSpellName(row.spell) then return RotationImportError("UI_IMPORT_ENTRY_INVALID_SPELL", { entry = i }) end
-		local known = IsSpellKnown(row.spell)
+		-- Importing a list must not disable rows for items the player has not
+		-- picked up yet; only an unlearnt spell does that.
+		local known = RowIsUsable(row.spell)
 		row.forcedDisabled = not known
 		row.enabled = known and enabledCount < RotationEntryLimit()
 		if row.enabled then enabledCount = enabledCount + 1 end
@@ -107,7 +110,10 @@ BuildStoredSyncText = function(text, rows)
 	local focusAvailable = ApplicationPorts.unitExists and ApplicationPorts.unitExists("focus") or false
 	local omittedFocusRows, omittedInvalidRows, candidateCount = 0, 0, 0
 	for _, row in ipairs(inputRows) do
-		local knownEnabled = row.enabled ~= false and TrimText(row.spell or "") ~= "" and IsSpellKnown(row.spell)
+		-- A row whose item is not carried stays eligible: it is skipped at cast
+		-- time, not dropped from the rotation the player saved.
+		local knownEnabled = row.enabled ~= false and TrimText(row.spell or "") ~= ""
+			and (IsSpellKnown(row.spell) or IsItemRowMissingItem(row.spell))
 		local blocked = GetServerDisabledRuleWarning and GetServerDisabledRuleWarning(row).any
 		local unavailableFocus = knownEnabled and not blocked and not focusAvailable and RowUsesFocus(row)
 		local invalid = GetInvalidConditionWarning(row).any
@@ -120,7 +126,8 @@ BuildStoredSyncText = function(text, rows)
 	local localRows = InitialiseRotationRows(inputRows)
 	local syncRows = {}
 	for _, row in ipairs(localRows) do
-		local eligible = row.enabled ~= false and TrimText(row.spell or "") ~= "" and IsSpellKnown(row.spell)
+		local eligible = row.enabled ~= false and TrimText(row.spell or "") ~= ""
+			and (IsSpellKnown(row.spell) or IsItemRowMissingItem(row.spell))
 		local missingFocus = eligible and not focusAvailable and RowUsesFocus(row)
 		if not missingFocus and not GetInvalidConditionWarning(row).any then syncRows[#syncRows + 1] = row end
 	end

@@ -9,6 +9,7 @@ function RotationRows.new(dependencies)
 	local trim = deps.trim or TrimText
 	local isSpellKnown = deps.isSpellKnown or function() return false end
 	local parseItemRowToken = deps.parseItemRowToken or function() return nil end
+	local rowItemMissing = deps.rowMissingItem or function() return false end
 	local entryLimit = deps.entryLimit or function() return 32 end
 	local splitGroups = deps.splitConditionGroups or function(value) return { value } end
 	local splitAtoms = deps.splitConditionAtoms or function(value) return { value } end
@@ -37,7 +38,8 @@ function RotationRows.new(dependencies)
 	function service:CountEnabled(rows)
 		local count = 0
 		for _, row in ipairs(rows or {}) do
-			if row.enabled ~= false and trim(row.spell) ~= "" and isSpellKnown(row.spell) and not serverDisabled(row) then
+			local known = trim(row.spell) ~= "" and (isSpellKnown(row.spell) or rowItemMissing(row.spell))
+			if row.enabled ~= false and known and not serverDisabled(row) then
 				count = count + 1
 			end
 		end
@@ -48,7 +50,9 @@ function RotationRows.new(dependencies)
 		local normalised, enabledCount = self:Copy(rows), 0
 		for _, row in ipairs(normalised) do
 			local hasSpell = trim(row.spell) ~= ""
-			local known = hasSpell and isSpellKnown(row.spell)
+			-- A missing item is not a reason to disable the row: it keeps its place
+			-- and is skipped at cast time. Only an unlearnt spell disables.
+			local known = hasSpell and (isSpellKnown(row.spell) or rowItemMissing(row.spell))
 			row.forcedDisabled = hasSpell and not known or false
 			if not known then
 				row.enabled = false
@@ -71,7 +75,10 @@ function RotationRows.new(dependencies)
 		for _, row in ipairs(rows or {}) do
 			local spell, conditions, target = trim(row.spell), trim(row.conditions), trim(row.target)
 			local blocked = enabledOnly and serverDisabled(row)
-			local include = spell ~= "" and not blocked and (not enabledOnly or (row.enabled ~= false and isSpellKnown(spell)))
+			-- An item row stays serialisable when the item has been used up: the
+			-- row is kept and skipped at cast time, not dropped from the list.
+			local known = isSpellKnown(spell) or rowItemMissing(spell)
+			local include = spell ~= "" and not blocked and (not enabledOnly or (row.enabled ~= false and known))
 			if include then
 				local atomsByGroup = {}
 				for _, group in ipairs(splitGroups(conditions)) do

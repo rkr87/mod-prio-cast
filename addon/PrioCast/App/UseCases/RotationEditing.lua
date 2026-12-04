@@ -19,7 +19,7 @@ end
 function SetRotationRowEnabled(rowIndex)
 	local row = rotationRows[rowIndex]
 	if type(row) ~= "table" then return false, "spell-unavailable" end
-	if not row or TrimText(row.spell or "") == "" or not IsSpellKnown(row.spell) then return false, "spell-unavailable" end
+	if not row or TrimText(row.spell or "") == "" or not RowIsUsable(row.spell) then return false, "spell-unavailable" end
 	if row.enabled == false and CountEnabledRows(rotationRows) >= RotationEntryLimit() then return false, "row-limit" end
 	row.enabled = row.enabled == false
 	row.forcedDisabled = false
@@ -53,7 +53,7 @@ function SetRotationRowSpell(name, rowIndex)
 	local row = rotationRows[rowIndex]
 	local wasForced = row.forcedDisabled
 	row.spell = name
-	if not IsSpellKnown(name) then row.enabled, row.forcedDisabled = false, true
+	if not RowIsUsable(name) then row.enabled, row.forcedDisabled = false, true
 	else
 		row.forcedDisabled = false
 		if wasForced then row.enabled = true end
@@ -106,7 +106,7 @@ end
 function RefreshRotationAvailabilityState()
 	local changed = false
 	for _, row in ipairs(rotationRows) do
-		local locked = TrimText(row.spell or "") ~= "" and not IsSpellKnown(row.spell)
+		local locked = TrimText(row.spell or "") ~= "" and not RowIsUsable(row.spell)
 		if locked then
 			if row.enabled ~= false or row.forcedDisabled ~= true then changed = true end
 			row.enabled, row.forcedDisabled = false, true

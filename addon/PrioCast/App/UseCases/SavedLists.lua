@@ -26,7 +26,8 @@ function CaptureSyncedSpellRanks(text, rows)
 	local snapshot = {}
 	for _, row in ipairs(sourceRows) do
 		local name = TrimText(row.spell or "")
-		if name ~= "" and row.enabled ~= false and IsSpellKnown(name) then
+		-- Rank snapshots are for spells with ranks; item rows have none.
+		if name ~= "" and row.enabled ~= false and IsSpellKnown(name) and not IsItemRowMissingItem(name) then
 			local explicitId = name:match("^#?(%d+)$")
 			if explicitId then
 				local _, spellName, rankText = GetSpellDisplayData(explicitId, GetAccountPreference("spellIds"))
