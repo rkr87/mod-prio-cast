@@ -23,11 +23,14 @@ function BuildRotationPage(rotationPage)
 	if testHooks then testHooks.getNPOMode = GetRotationNoPowerMode end
 	npoButton:SetScript("OnClick", CreateCycleNoPowerAction(npoButton))
 	RefreshNPO()
+	-- Spell button/label share this width so a name never wraps; overlong names
+	-- are truncated by the label instead of spilling onto a second line.
+	local SPELL_COLUMN_WIDTH = 210
 	local columns = UI.CreateFrame("Frame", nil, rotationPage); columns:SetPoint("TOPLEFT", 14, -38); columns:SetSize(830, 24)
 	local spellHeader = columns:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	spellHeader:SetPoint("LEFT", 52, 0); spellHeader:SetText(L.UI_SPELL_COLUMN_HEADER); spellHeader:SetTextColor(THEME.accent[1], THEME.accent[2], THEME.accent[3])
 	local conditionHeader = columns:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	conditionHeader:SetPoint("LEFT", 202, 0); conditionHeader:SetText(L.UI_CONDITIONS_COLUMN_HEADER); conditionHeader:SetTextColor(THEME.accent[1], THEME.accent[2], THEME.accent[3])
+	conditionHeader:SetPoint("LEFT", 74 + SPELL_COLUMN_WIDTH + 5, 0); conditionHeader:SetText(L.UI_CONDITIONS_COLUMN_HEADER); conditionHeader:SetTextColor(THEME.accent[1], THEME.accent[2], THEME.accent[3])
 	local targetHeader = columns:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	targetHeader:SetPoint("LEFT", 707, 0); targetHeader:SetText(L.UI_TARGET_COLUMN_HEADER); targetHeader:SetTextColor(THEME.accent[1], THEME.accent[2], THEME.accent[3])
 	formScroll = UI.CreateScrollFrame(rotationPage, "PrioCastRotationScroll", 42)
@@ -75,8 +78,10 @@ function BuildRotationPage(rotationPage)
 		local available = (formScroll and formScroll.GetWidth and formScroll:GetWidth()) or 830
 		available = math.min(available, ((cfgFrame.GetWidth and cfgFrame:GetWidth()) or 900) - 52)
 		available = math.max(580, available)
+		-- The spell column must fit a long item name on one line ("Super Healing
+		-- Potion"), so it keeps a fixed generous width and conditions take the rest.
 		local rowWidth = math.max(560, available - 6)
-		return rowWidth, math.max(120, rowWidth - 333), available
+		return rowWidth, math.max(120, rowWidth - SPELL_COLUMN_WIDTH - 208), available
 	end
 	local function RebuildRows()
 		for _, old in ipairs(rowWidgets) do old:Hide() end
@@ -144,7 +149,7 @@ function BuildRotationPage(rotationPage)
 			row._pcEnabledButton = enabledButton; row._pcRefreshEnabledVisual = RefreshEnabledVisual; RefreshEnabledVisual()
 			local spell = UI.CreateButton(row, "PrioCastSpellButton" .. rowIndex)
 			UI.ThemeButton(spell, false); UI.AddHoverBorder(spell)
-			spell:SetSize(125, 23); spell:SetPoint("LEFT", row, "LEFT", 74, 0)
+			spell:SetSize(SPELL_COLUMN_WIDTH, 23); spell:SetPoint("LEFT", row, "LEFT", 74, 0)
 			spell:SetText(rowData.spell ~= "" and SpellRowLabel(rowData.spell) or L.UI_SPELL_BUTTON_PLACEHOLDER)
 			if spell.CreateTexture then
 				local tex = spell:CreateTexture(nil, "ARTWORK")
@@ -154,7 +159,13 @@ function BuildRotationPage(rotationPage)
 				spell._pcIcon = tex
 				local label = spell.GetFontString and spell:GetFontString()
 				if label then
-					label:ClearAllPoints(); label:SetPoint("LEFT", spell, "LEFT", 23, 0); label:SetWidth(98)
+					label:ClearAllPoints(); label:SetPoint("LEFT", spell, "LEFT", 23, 0)
+					label:SetWidth(SPELL_COLUMN_WIDTH - 28)
+					-- One line only: no wrapping, and the tail is cut off rather than
+					-- pushing the row taller.
+					if label.SetWordWrap then label:SetWordWrap(false) end
+					if label.SetNonSpaceWrap then label:SetNonSpaceWrap(false) end
+					if label.SetMaxLines then label:SetMaxLines(1) end
 					if label.SetJustifyH then label:SetJustifyH("LEFT") end
 				end
 			end
@@ -208,7 +219,7 @@ function BuildRotationPage(rotationPage)
 		formContent:SetWidth(math.max(560, available))
 		formContent:SetHeight(math.max(28, (GetRotationRowCount() - 1) * 32 + 28))
 		columns:SetWidth(rowWidth)
-		targetHeader:ClearAllPoints(); targetHeader:SetPoint("LEFT", 209 + conditionWidth, 0)
+		targetHeader:ClearAllPoints(); targetHeader:SetPoint("LEFT", 74 + SPELL_COLUMN_WIDTH + conditionWidth + 10, 0)
 		for _, row in ipairs(rowWidgets) do
 			row:SetWidth(rowWidth)
 			if row._pcCondition then row._pcCondition:SetWidth(conditionWidth) end
