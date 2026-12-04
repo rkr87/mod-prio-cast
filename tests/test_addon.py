@@ -3336,7 +3336,7 @@ check("saved-list tooltip marks invalid-condition explanation and affected atom 
       private_namespace["L"]["UI_LIST_INVALID_CONDITIONS_TOOLTIP"] in invalid_list_tooltip
       and private_namespace["ThemeColourMarkup"]("error", "nonsense") in invalid_list_tooltip)
 
-# --- item and companion picker rows (protocol 2) ---
+# --- item and companion picker rows (additive, protocol unchanged) ---
 lua.execute('''
 __pickerEquipped = PrioCastTestHooks.itemPickerEquipped()
 __pickerBags = PrioCastTestHooks.itemPickerBags()

@@ -2691,7 +2691,7 @@ int main()
         check("test stubs expose the same item API surface the module compiles against", true);
     }
 
-    // --- Item rows and the isequipped condition (protocol 2) ---
+    // --- Item rows and the isequipped condition (additive, protocol unchanged) ---
     resetWorld(); resetPlayer(player);
     {
         // An equipped on-use trinket casts through the item, never its spell.
