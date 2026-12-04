@@ -1,4 +1,4 @@
--- Platform adapter for items (equipped and bag) and vanity companions.
+-- Platform adapter for items the player is wearing or carrying.
 
 local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
@@ -30,9 +30,6 @@ local getInventoryItemLink = BindWoWGlobal("GetInventoryItemLink")
 local getContainerItemLink = BindWoWGlobal("GetContainerItemLink")
 local getContainerNumSlots = BindWoWGlobal("GetContainerNumSlots")
 local getItemSpell = BindWoWGlobal("GetItemSpell")
-local getNumCompanions = BindWoWGlobal("GetNumCompanions")
-local getCompanionInfo = BindWoWGlobal("GetCompanionInfo")
-local callCompanion = BindWoWGlobal("CallCompanion")
 
 -- Every equipment slot can hold an on-use item: trinkets, but also jewelcrafting
 -- necklaces, signet rings, off-hand frills and engineering weapons. Rather than
@@ -148,31 +145,3 @@ function WoWItemAPI.isEquipped(itemId)
 	return false
 end
 
--- Companions: vanity pets and mounts only. Hunter pets are a summon and stay
--- spell rows, so they are deliberately not listed here.
-function WoWItemAPI.enumerateCompanions()
-	local results = {}
-	if not (getNumCompanions and getCompanionInfo) then return results end
-	local function add(kind, index)
-		-- GetCompanionInfo -> name, icon, spellId (the summon spell), ...
-		local ok, name, icon, spellId = pcall(getCompanionInfo, kind, index)
-		if ok and name then
-			results[#results + 1] = { kind = kind, index = index, name = name, icon = icon, spellId = tonumber(spellId) }
-		end
-	end
-	local count = tonumber(getNumCompanions("CRITTER")) or 0
-	for index = 1, count do add("CRITTER", index) end
-	count = tonumber(getNumCompanions("MOUNT")) or 0
-	for index = 1, count do add("MOUNT", index) end
-	table.sort(results, function(a, b)
-		if a.kind ~= b.kind then return a.kind < b.kind end
-		return tostring(a.name or ""):lower() < tostring(b.name or ""):lower() or false
-	end)
-	return results
-end
-
-function WoWItemAPI.callCompanion(kind, index)
-	if not callCompanion then return false end
-	local ok = pcall(callCompanion, kind, index)
-	return ok == true
-end

@@ -31,7 +31,6 @@ if testHooks then
 	testHooks.invalidateItems = function() WoWItemAPI.invalidate() end
 	testHooks.itemPickerEquipped = function() return WoWItemAPI.enumerateEquipped() end
 	testHooks.itemPickerBags = function() return WoWItemAPI.enumerateBags() end
-	testHooks.itemPickerCompanions = function() return WoWItemAPI.enumerateCompanions() end
 	testHooks.isItemRowKnown = function(itemId) return IsSpellKnown(ItemRowToken(itemId) or "") end
 	testHooks.serialiseRows = function(rows, mode, enabledOnly) return SerialiseRotationRows(rows, mode, enabledOnly) end
 	testHooks.resetRows = function() for i = #rotationRows, 1, -1 do rotationRows[i] = nil end rotationRows[1] = { spell = "", conditions = "", target = "" } end
@@ -42,6 +41,7 @@ if testHooks then
 	testHooks.isItemRowMissingItem = IsItemRowMissingItem
 	-- Resolved lazily: ServerRuleWarnings loads after this file.
 	testHooks.analyseMissingItemRows = function(rows) return AnalyseMissingItemRows(rows) end
+	testHooks.analyseUnlearntRows = function(rows) return AnalyseUnlearntRows(rows) end
 	testHooks.buildStoredSyncText = BuildStoredSyncText
 	testHooks.setRotationRowSpell = function(name, index) return SetRotationRowSpell(name, index) end
 	testHooks.refreshAvailability = function() return RefreshRotationAvailabilityState() end

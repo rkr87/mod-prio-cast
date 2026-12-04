@@ -163,6 +163,7 @@ L = {
 	UI_LIST_SYNC_ICON_TOOLTIP = "This icon is used only by the list-sync trigger, not the main rotation trigger.",
 	UI_LIST_SYNC_MACRO_CREATE_FAILED = "Could not create the list-sync macro: {reason}.",
 	UI_LIST_SYNC_MACRO_ICON = "Sync macro icon",
+	UI_LIST_UNLEARNT_SPELLS_TOOLTIP = "This list uses spells you have not learnt. They stay in the list and sync, but cannot cast until you train them.",
 	UI_LOAD_THIS_SAVED_LIST_INTO_THE = "Load this saved list into the Rotation editor.",
 	UI_LOCAL_DEBUG_STATUS = "Local diagnostics are {status}.",
 	UI_LOCAL_ROTATION_LIMIT = "The local editor allows at most {limit} rows.",
@@ -206,9 +207,7 @@ L = {
 	UI_PASTE_AND_VALIDATE_ROTATION_TEXT_BEFORE = "Paste and validate rotation text before replacing the editor.",
 	UI_PASTE_EXPORTED_ROTATION = "Paste exported rotation text below. The current rotation changes only after every entry and condition is valid.",
 	UI_PICKER_BAG_ITEM = "{name} (in bags)",
-	UI_PICKER_COMPANION = "{name} (companion)",
 	UI_PICKER_EQUIPPED_ITEM = "{name} (equipped)",
-	UI_PICKER_MOUNT = "{name} (mount)",
 	UI_PICKER_UNLEARNT = "{spell} (not learnt)",
 	UI_PICKER_UNLEARNT_WITH_LEVEL = "{spell} (not learnt - level {level})",
 	UI_PREFIX_SUFFIX_CHARACTERS = "Prefix and suffix use {used} of {maximum} characters.",
@@ -520,7 +519,7 @@ A row-level skip or !skip marker overrides the rotation policy. Other failures, 
 	},
 	GUIDE_TOPICS = {
  {"Basics", [[BUILD AND USE A ROTATION
-On Rotation, add a row, choose a spell from the picker, then optionally enter a condition and choose a target override. The picker also lists any equipped item with a use effect (trinkets, jewelcrafting necklaces, signet rings, off-hand frills), usable items in your bags, and your vanity pets and mounts. Passive gear and plain reagents are not listed. An item row is used only while you still own the item, and companions are cast as their summon spell. The addon assembles the rotation; you do not need to write rotation strings. Rows are evaluated from top to bottom, and one trigger press activates at most one eligible spell.
+On Rotation, add a row, choose a spell from the picker, then optionally enter a condition and choose a target override. The picker also lists any equipped item with a use effect (trinkets, jewelcrafting necklaces, signet rings, off-hand frills) and usable items in your bags. Passive gear and plain reagents are not listed. An item row is kept in the rotation even when you have none left; it is simply skipped until you have one again. The addon assembles the rotation; you do not need to write rotation strings. Rows are evaluated from top to bottom, and one trigger press activates at most one eligible spell.
 
 CREATE A SAVED ROTATION
 1. Add spells in priority order. Use the square to enable or disable a row, and drag its handle to reorder it.
