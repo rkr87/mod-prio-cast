@@ -208,7 +208,7 @@ struct _Spell
 
 struct ItemTemplate {
     uint32 ItemId = 0;
-    std::string Name;
+    std::string Name1;   // the real header calls it Name1
     _Spell Spells[MAX_ITEM_PROTO_SPELLS];
 };
 
@@ -238,7 +238,7 @@ public:
         for (auto const& entry : g_itemIdByName()) {
             ItemTemplate& t = store[entry.first];
             t.ItemId = entry.first;
-            t.Name = entry.second;
+            t.Name1 = entry.second;
             ApplyTrigger(t);
         }
         return &store;
@@ -249,7 +249,7 @@ public:
         ItemTemplateContainer* store = &store_[0];
         ItemTemplate& t = (*store)[id];
         t.ItemId = id;
-        t.Name = it->second;
+        t.Name1 = it->second;
         ApplyTrigger(t);
         return &t;
     }
@@ -400,23 +400,6 @@ enum InventoryResult : uint8
     EQUIP_ERR_OK = 0,
     EQUIP_ERR_CANT_CARRY_MORE = 1,
     EQUIP_ERR_ITEM_NOT_FOUND  = 2
-};
-
-// Mirrors SpellHistory's cooldown query surface, including the item-id form the
-// core uses for items that share a spell but keep separate cooldowns.
-class SpellHistory
-{
-public:
-    std::unordered_set<uint64> cooldowns;   // (spellId << 32) | itemId
-    bool HasCooldown(SpellInfo const* info, uint32 itemId = 0, bool = false) const {
-        return info && HasCooldown(info->Id, itemId);
-    }
-    bool HasCooldown(uint32 spellId, uint32 itemId = 0, bool = false) const {
-        return cooldowns.count((uint64(spellId) << 32) | itemId) != 0;
-    }
-    void AddCooldown(uint32 spellId, uint32 itemId = 0) {
-        cooldowns.insert((uint64(spellId) << 32) | itemId);
-    }
 };
 
 // real-ish SpellCastTargets
@@ -603,8 +586,6 @@ public:
     // Item on-use casts are tracked separately from spell casts so tests can
     // assert the module used the item rather than casting its spell directly.
     std::unordered_map<uint32, uint32> itemUseCasts;
-    SpellHistory spellHistory;
-    SpellHistory* GetSpellHistory() { return &spellHistory; }
     InventoryResult CanUseItem(Item*, bool = true) const { return EQUIP_ERR_OK; }
     // Mirrors Player::CastItemUseSpell: fires the template's ON_USE spells.
     void CastItemUseSpell(Item* item, SpellCastTargets const&, uint8 = 0, uint32 = 0) {

@@ -1,6 +1,7 @@
 /*
  * Offline stub tests for mod-prio-cast. Build & run:  ./tests/run-tests.sh
  */
+#include <concepts>
 #include "stubs.h"
 #include "../mod-prio-cast/src/ConditionCatalogue.h"
 #include "../mod-prio-cast/src/PrioCast.cpp"
@@ -2665,6 +2666,31 @@ int main()
     }
     check("all 56 count-centre and dispel-target signature substitutions resolve and evaluate", centeredSignatureCasesPassed == 56);
 
+    // --- Stub fidelity guard ---------------------------------------------------
+    // The module compiles against AzerothCore, not against tests/stubs.h. These
+    // compile-time probes fail the build if the stub drifts from the real API
+    // that PrioCastWorld.cpp actually calls, which is how an invented
+    // Player::IsEquippedItem previously slipped through a green test run.
+    {
+        static_assert(requires(Player& p, uint32 id, Item* item) {
+            { p.GetItemCount(id) } -> std::convertible_to<uint32>;
+            { p.GetItemByEntry(id) } -> std::convertible_to<Item*>;
+            { p.CanUseItem(item) };
+            { item->IsEquipped() } -> std::convertible_to<bool>;
+            { item->GetTemplate() } -> std::convertible_to<ItemTemplate const*>;
+        }, "stub Player/Item shape must match the AzerothCore API the module uses");
+        // The item template must expose Spells[] with a SpellTrigger field.
+        static_assert(requires(ItemTemplate const& t) {
+            { t.Spells[0].SpellId } -> std::convertible_to<std::int32_t>;
+            { t.Spells[0].SpellTrigger } -> std::convertible_to<uint32>;
+        }, "stub ItemTemplate must expose the on-use spell table");
+        // At least one cooldown API must exist for the compat probe to bind.
+        static_assert(requires(Player& p, uint32 id) {
+            p.HasSpellCooldown(id);
+        }, "stub must provide a cooldown query the module can call");
+        check("test stubs expose the same item API surface the module compiles against", true);
+    }
+
     // --- Item rows and the isequipped condition (protocol 2) ---
     resetWorld(); resetPlayer(player);
     {
@@ -2761,7 +2787,7 @@ int main()
         // later row act instead.
         resetWorld(); resetPlayer(player);
         player.equipped[13] = 6948;
-        player.spellHistory.AddCooldown(8690, 6948);
+        player.onCd.insert(8690);   // the item's on-use spell is cooling down
         press(h, player, "~i6948|~5308");
         check("an item on cooldown falls through to the next row",
               player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
