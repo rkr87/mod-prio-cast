@@ -5,8 +5,8 @@ local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
 local ProfessionSkills = _G.PrioCastModules and _G.PrioCastModules.ProfessionSkills
-local function IsProfessionSkillId(id)
-	return ProfessionSkills ~= nil and ProfessionSkills.isProfessionSkillId(id)
+local function IsNonRotationSpellId(id)
+	return ProfessionSkills ~= nil and ProfessionSkills.isNonRotationSpellId(id)
 end
 
 ApplicationPorts.getUnitIdentity = function(token) return WoWUnitAPI.getIdentity(token) end
@@ -59,13 +59,10 @@ ApplicationPorts.spellbook = {
 	-- A spell the player has not learnt has no spellbook slot, so neither client
 	-- API can answer for it: it is left in the picker as an unlearnt option.
 	--
-	-- Professions cannot be told apart from class spells by tab or by slot: on
-	-- 3.3.5a the profession *skills* live on the General tab beside real spells, so
-	-- only the spell's identity separates them, and that identity is its id. Names
-	-- are localised and some are not even the profession's name ("Herb Gathering"
-	-- for Herbalism), so they are never matched on.
-	isProfessionSpell = function(id)
-		return IsProfessionSkillId(id)
+	-- Profession skills share the General tab with real spells, so only the id
+	-- separates them: names are localised and Herbalism reads "Herb Gathering".
+	isNonRotationSpell = function(id)
+		return IsNonRotationSpellId(id)
 	end,
 	-- The spellbook slot for a name, or nil when this character has not learnt it.
 	slotOf = function(name)
