@@ -17,6 +17,12 @@ end
 -- Item rows carry "~i<id>" on the wire and "item:<id>" in the editor, but the
 -- tooltip the player wants is the item's own, exactly as a spell row shows its
 -- spell's. The id is the only thing needed: the client renders the rest.
+
+-- Always crop displayed spell icons to remove the atlas bezel, including tooltip icons.
+local function CroppedTooltipIcon(iconPath, size)
+	return "|T" .. tostring(iconPath) .. ":" .. tostring(size or 16) .. ":" .. tostring(size or 16) .. ":0:0:64:64:5:59:5:59|t"
+end
+
 local function ShowItemButtonTooltip(button, itemId, spellText)
 	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
 	GameTooltip:ClearLines()
@@ -55,19 +61,29 @@ function ShowSpellButtonTooltip(button, spellText)
 		local ok = pcall(GameTooltip.SetSpellByID, GameTooltip, spellId)
 		shown = ok
 	end
+	-- Unlearnt is a warning, not an error: the row is saved and synced, it just
+	-- cannot cast yet, so it reads orange like a missing item.
 	local unlearnt = not IsSpellKnown(spellText) and not IsItemRowMissingItem(spellText)
 	if not shown then
-		local nameColour = unlearnt and THEME.error or THEME.accent
-		GameTooltip:SetText(spellName or spellText, nameColour[1], nameColour[2], nameColour[3])
+		local nameColour = unlearnt and THEME.warningOrange or THEME.accent
+		-- The unlearnt path cannot use SetSpellByID, so the icon has to be drawn
+		-- from the catalogue: without it the tooltip has no icon where a learnt
+		-- spell's would, which is exactly how it looks broken.
+		local iconPath = SpellDisplayIcon(spellText)
+		if unlearnt and not iconPath then iconPath = SpellDisplayIcon("#" .. tostring(spellId or "")) end
+		local title = spellName or spellText
+		if type(title) ~= "string" or title == "" then title = spellText end
+		if iconPath then title = CroppedTooltipIcon(iconPath, 16) .. " " .. title end
+		GameTooltip:SetText(title, nameColour[1], nameColour[2], nameColour[3])
 		if rank and rank ~= "" then
-			local rankColour = unlearnt and THEME.error or THEME.serverLogText
+			local rankColour = unlearnt and THEME.warningOrange or THEME.serverLogText
 			GameTooltip:AddLine(rank, rankColour[1], rankColour[2], rankColour[3])
 		end
 	end
 	if IsItemRowMissingItem(spellText) then
 		GameTooltip:AddLine(L.UI_ITEM_NOT_CARRIED_RETAINED, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
 	elseif not IsSpellKnown(spellText) then
-		GameTooltip:AddLine(L.UI_NOT_LEARNED_RETAINED_LOCALLY, THEME.error[1], THEME.error[2], THEME.error[3], true)
+		GameTooltip:AddLine(L.UI_NOT_LEARNED_RETAINED_LOCALLY, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
 		local metadata = ApplicationPorts.spellbook.classSpellMetadata(spellText)
 		if metadata then
 			local sourceKey = ({ trainer = "UI_UNLEARNED_SOURCE_TRAINER", talent = "UI_UNLEARNED_SOURCE_TALENT",
@@ -80,9 +96,9 @@ function ShowSpellButtonTooltip(button, spellText)
 				local level = tonumber(metadata.level)
 				local hint = level and PrioCastLocalise("UI_UNLEARNED_ACQUISITION_LEVEL", { source = sourceLabel, level = level })
 					or PrioCastLocalise("UI_UNLEARNED_ACQUISITION_LEVEL_UNKNOWN", { source = sourceLabel })
-				-- Every line describing an unlearnt spell reads red, including the
+				-- Every line describing an unlearnt spell reads orange, including the
 				-- acquisition hint: it is one state, not two.
-				GameTooltip:AddLine(hint, THEME.error[1], THEME.error[2], THEME.error[3], true)
+				GameTooltip:AddLine(hint, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
 			end
 		end
 	end
@@ -93,10 +109,6 @@ function CreateSpellButtonTooltipAction(spellText)
 	return function(button) ShowSpellButtonTooltip(button, spellText) end
 end
 
--- Always crop displayed spell icons to remove the atlas bezel, including tooltip icons.
-local function CroppedTooltipIcon(iconPath, size)
-	return "|T" .. tostring(iconPath) .. ":" .. tostring(size or 16) .. ":" .. tostring(size or 16) .. ":0:0:64:64:5:59:5:59|t"
-end
 
 local function ColourFocusReference(text)
 	text = tostring(text or "")
@@ -328,6 +340,7 @@ function CreateSavedListTooltipAction(savedName, savedText, savedRows)
 		local invalidReport = AnalyseInvalidConditionRows(rows)
 		local missingFocus = not FocusUnitAvailable() and RotationReferencesFocus(rows)
 		local missingItemReport = AnalyseMissingItemRows(rows)
+		if AnalyseUnlearntRows(rows) then GameTooltip:AddLine(L.UI_LIST_UNLEARNT_SPELLS_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
 		if missingItemReport.any then GameTooltip:AddLine(L.UI_LIST_MISSING_ITEMS_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
 		if invalidReport.any then GameTooltip:AddLine(L.UI_LIST_INVALID_CONDITIONS_TOOLTIP, THEME.error[1], THEME.error[2], THEME.error[3], true) end
 		if ruleReport.any then GameTooltip:AddLine(L.UI_LIST_SERVER_DISABLED_RULES_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
@@ -342,8 +355,11 @@ function CreateSavedListTooltipAction(savedName, savedText, savedRows)
 			local rowDisabled = row.enabled == false or not known
 			local iconPath = SpellDisplayIcon(spell)
 			local missingItem = missingItemReport.rows[rowIndex]
-			local spellLabel = missingItem and ThemeColourMarkup("warningOrange", SpellRowLabel(spell))
-				or (rowDisabled and ThemeColourMarkup("error", spell) or SpellRowLabel(spell))
+			-- Unlearnt spells and un-carried items are warnings (orange); only an
+			-- invalid condition or a server rule blocks the row (red).
+			local unlearnt = not missingItem and spell ~= "" and not IsSpellKnown(spell)
+			local spellLabel = (missingItem or unlearnt) and ThemeColourMarkup("warningOrange", SpellRowLabel(spell))
+				or SpellRowLabel(spell)
 			local warning = ruleReport.rows[rowIndex]
 			local invalidWarning = invalidReport.rows[rowIndex]
 			local detail = iconPath and (CroppedTooltipIcon(iconPath, 16) .. " " .. spellLabel) or spellLabel
