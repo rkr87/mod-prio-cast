@@ -99,12 +99,11 @@ function Spellbook.new(api)
 						failed = failed + 1
 					else
 						self.knownIds[id] = true
-						local name, rankText, icon, familyName
+						local name, rankText, icon
 						if self.api.getSpellInfo then
 							local infoOk, info = pcall(self.api.getSpellInfo, id)
 							if infoOk and type(info) == "table" then
 								name, rankText, icon = info.name, info.rank, info.icon
-								familyName = info.spellFamilyName
 							end
 						end
 						if (type(name) ~= "string" or name == "") and type(link) == "string" then
@@ -116,7 +115,9 @@ function Spellbook.new(api)
 							local key = name:lower()
 							local previous = self.highestRank[key]
 							if not previous or rank > previous.rank or (rank == previous.rank and id > previous.id) then
-								self.highestRank[key] = { id = id, rank = rank, name = name, icon = icon, tab = tabName, familyName = familyName }
+								-- The slot is the index IsPassiveSpell and the profession tab
+								-- lookup need; a spell id is meaningless to either.
+								self.highestRank[key] = { id = id, rank = rank, name = name, icon = icon, tab = tabName, slot = slot }
 							end
 						else
 							failed = failed + 1
@@ -175,15 +176,10 @@ function Spellbook.new(api)
 			if (not classToken or item.class == classToken) and not seen[item.name:lower()] then
 				seen[item.name:lower()] = true
 				local copy = copySpellMetadata(item)
+				-- Catalogue rows carry no spellbook slot. They are spells this
+				-- character has not learnt, so the passive and profession checks have
+				-- nothing to read and they stay offerable.
 				copy.unlearnt = true
-				-- Catalogue rows carry no spellbook tab. The client's spell family is
-				-- what classifies them, and it is read lazily by the picker filter.
-				if self.api.getSpellInfo then
-					local ok, info = pcall(self.api.getSpellInfo, item.id)
-					if ok and type(info) == "table" and type(info.spellFamilyName) == "string" then
-						copy.familyName = info.spellFamilyName
-					end
-				end
 				combined[#combined + 1] = copy
 			end
 		end
@@ -254,6 +250,14 @@ function Spellbook.new(api)
 			rank = rank or (catalogue.rank and catalogue.rank > 0 and ("Rank " .. catalogue.rank) or nil)
 			icon = icon or catalogue.icon
 			spellId = spellId or catalogue.id
+		end
+		-- GetSpellInfo resolves name and rank from the DBC even for a spell this
+		-- character has not learnt, but it never returns the icon for one. The
+		-- texture lookup answers by id or name and does, which is the only way an
+		-- unlearnt tooltip gets the icon a learnt one shows.
+		if not icon and self.api.getSpellTexture then
+			local ok, texture = pcall(self.api.getSpellTexture, spellId or spellText)
+			if ok and texture then icon = texture end
 		end
 		local classToken = self.api.getClass and self.api.getClass()
 		local classSpell, isClassSpell = findClassSpell(spellText, classToken)

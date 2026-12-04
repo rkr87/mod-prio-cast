@@ -57,19 +57,27 @@ function GetItemPickerResults(query)
 end
 
 -- A spell is offered only when a cast could actually be attempted. Three things
--- disqualify it, and none of them can be inferred from the spellbook tab:
---   * professions (Cooking, Find Minerals) - flagged on the spell itself
---   * passives (Dual Wield, Dodge, Axe Specialization) - no cast to make
+-- disqualify it:
+--   * professions (Cooking, Blacksmithing) - their spells live on profession tabs
+--   * passives (Dual Wield, Dodge, Block) - no cast to make
 --   * the server's trigger spell, which is the macro the addon drives
-local PROFESSION_FAMILIES = {
-	["Trade Skills"] = true,
-	Professions = true,
-}
+--
+-- Both client answers are keyed by *spellbook slot*, not spell id: IsPassiveSpell
+-- takes a slot and GetProfessions returns profession tab indices. A spell with no
+-- slot is one this character has not learnt, so the client cannot answer for it;
+-- the class catalogue marks the passives among those explicitly.
+local function SlotOf(spell)
+	local slot = tonumber(spell.slot)
+	if slot then return slot end
+	local port = ApplicationPorts.spellbook.slotOf
+	return port and port(spell.name) or nil
+end
 
 local function IsProfessionSpell(spell)
-	if spell.familyName and PROFESSION_FAMILIES[spell.familyName] then return true end
-	if ApplicationPorts.spellbook.isProfession and ApplicationPorts.spellbook.isProfession(spell.name, spell.id) then return true end
-	return false
+	local port = ApplicationPorts.spellbook.isProfessionSlot
+	if not port then return false end
+	local slot = SlotOf(spell)
+	return slot ~= nil and port(slot) or false
 end
 
 local function IsTriggerSpell(spell)
@@ -83,7 +91,10 @@ end
 function IsPickerSpellOfferable(spell)
 	if not spell or type(spell.name) ~= "string" or spell.name == "" then return false end
 	if IsTriggerSpell(spell) then return false end
-	if ApplicationPorts.spellbook.isPassive and ApplicationPorts.spellbook.isPassive(spell.name, spell.id) then return false end
+	if spell.passive == true then return false end
+	local slot = SlotOf(spell)
+	local isPassive = ApplicationPorts.spellbook.isPassive
+	if slot and isPassive and isPassive(slot) then return false end
 	if IsProfessionSpell(spell) then return false end
 	return true
 end
