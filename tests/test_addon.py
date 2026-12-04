@@ -3485,8 +3485,31 @@ check("an item row can be saved and reimported",
 check("item rows are valid names while stray markers are not",
       lua.eval('__saveCheck.wireValid == true and __saveCheck.draftValid == true') == True
       and lua.eval('__saveCheck.spellStillRejected == false') == True)
+# Save validates serialised rows, which carry the wire form "~i<id>". The payload
+# builder must accept that form too, or the row fails validation as a spell.
+lua.execute('''
+__payloadCheck = {}
+do
+  local H = PrioCastTestHooks
+  __payloadCheck.fromDraft = tostring(H.buildPayload("item:22829", false))
+  __payloadCheck.fromWire = tostring(H.buildPayload("~i22829", false))
+  __payloadCheck.withCondition = tostring(H.buildPayload("[hp(@self)<30]~i22829", false))
+end
+''')
+check("payload builds from both the draft and the wire item token",
+      lua.eval('__payloadCheck.fromDraft == "~i22829" and __payloadCheck.fromWire == "~i22829"') == True
+      and lua.eval('__payloadCheck.withCondition == "[hp(@self)<30]~i22829"') == True)
+
 check("an item row displays the item name, not its token",
       lua.eval('__saveCheck.relabel == "Super Healing Potion"') == True)
+
+# A long item name must not wrap: the label is one line and truncates instead.
+rotation_page = (addon_root / "App/Presentation/Views/RotationPage.lua").read_text(encoding="utf-8")
+check("the spell column is wide enough for a long item name and never wraps",
+      "SPELL_COLUMN_WIDTH = 210" in rotation_page
+      and "label:SetWordWrap(false)" in rotation_page
+      and "label:SetMaxLines(1)" in rotation_page
+      and "SpellRowLabel(rowData.spell)" in rotation_page)
 
 check("item rows are usable only while owned or equipped",
       lua.eval('__itemKnownEquipped == true and __itemKnownBagged == true and __itemKnownAbsent == false') == True)
