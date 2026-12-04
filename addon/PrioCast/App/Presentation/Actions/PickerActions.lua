@@ -7,14 +7,10 @@ setfenv(1, ns)
 function CreateSelectSpellAction(picker, result)
 	return function()
 		-- Older call sites pass a bare spell name; new results are tables that
-		-- can also describe an item or a companion.
+		-- can also describe an item.
 		if type(result) ~= "table" then result = { name = result, kind = "spell" } end
 		if result.kind == "item" then
 			SetPickedSpell(ItemRowToken(result.itemId), picker.rowIndex)
-		elseif result.kind == "companion" then
-			-- Companions are ordinary spell rows: the summon spell id is what the
-			-- server casts, so the row carries the companion's spell.
-			SetPickedSpell(result.spellName or result.name, picker.rowIndex)
 		else
 			SetPickedSpell(result.name, picker.rowIndex)
 		end
@@ -29,20 +25,18 @@ function CreateUseTypedSpellAction(picker, editBox)
 end
 
 -- Hovering a picker row shows what it would add: an item's own tooltip for
--- items, the spell's for spells. Companions have no castable spell of their own,
--- so they fall back to their summon spell's tooltip.
+-- items, the spell's for spells.
 function CreatePickerEntryTooltipAction(entry)
 	return function(button)
 		if not GameTooltip or type(entry) ~= "table" then return end
 		if entry.itemId then return ShowSpellButtonTooltip(button, ItemRowToken(entry.itemId)) end
-		local spellRef = entry.spellId and ("#" .. tostring(entry.spellId)) or entry.spellName or entry.name
+		local spellRef = entry.name
 		if spellRef and TrimText(tostring(spellRef)) ~= "" then ShowSpellButtonTooltip(button, tostring(spellRef)) end
 	end
 end
 
--- The picker offers spells first, then equipped/bag items and vanity
--- companions. Items and companions are tagged so the row can carry a token the
--- payload builder understands.
+-- The picker offers spells first, then equipped/bag items. Items are tagged so
+-- the row can carry the token the payload builder understands.
 function GetItemPickerResults(query)
 	query = TrimLowerText(query or "")
 	local results = {}
@@ -59,26 +53,38 @@ function GetItemPickerResults(query)
 				label = PrioCastLocalise("UI_PICKER_BAG_ITEM", { name = tostring(item.name or ("#" .. tostring(item.id))) }) }
 		end
 	end
-	-- Vanity companions and mounts are no longer offered: a summon is a spell the
-	-- player already has, so it belongs in the spellbook list, not a second entry.
 	return results
 end
 
--- Professions occupy their own spellbook tabs. Matching on the tab the client
--- reports avoids a hardcoded id list, and keeps profession abilities that do
--- something when used (Lifeblood) available: those the player has learnt live in
--- the class tabs, not here.
-local function IsProfessionTab(tabName)
-	tabName = tostring(tabName or "")
-	return tabName ~= "" and tabName:lower():find("profession", 1, true) ~= nil
+-- A spell is offered only when a cast could actually be attempted. Three things
+-- disqualify it, and none of them can be inferred from the spellbook tab:
+--   * professions (Cooking, Find Minerals) - flagged on the spell itself
+--   * passives (Dual Wield, Dodge, Axe Specialization) - no cast to make
+--   * the server's trigger spell, which is the macro the addon drives
+local PROFESSION_FAMILIES = {
+	["Trade Skills"] = true,
+	Professions = true,
+}
+
+local function IsProfessionSpell(spell)
+	if spell.familyName and PROFESSION_FAMILIES[spell.familyName] then return true end
+	if ApplicationPorts.spellbook.isProfession and ApplicationPorts.spellbook.isProfession(spell.name, spell.id) then return true end
+	return false
 end
 
--- A spell the player has learnt in a class tab is always offered. A spell that
--- is passive cannot be cast, so it is never offered.
+local function IsTriggerSpell(spell)
+	local triggerId = tonumber(TRIGGER_SPELL_ID)
+	if not triggerId then return false end
+	if tonumber(spell.id) == triggerId then return true end
+	local triggerName = TRIGGER_SPELL_NAME
+	return type(triggerName) == "string" and triggerName ~= "" and spell.name == triggerName
+end
+
 function IsPickerSpellOfferable(spell)
 	if not spell or type(spell.name) ~= "string" or spell.name == "" then return false end
+	if IsTriggerSpell(spell) then return false end
 	if ApplicationPorts.spellbook.isPassive and ApplicationPorts.spellbook.isPassive(spell.name, spell.id) then return false end
-	if IsProfessionTab(spell.tab) then return false end
+	if IsProfessionSpell(spell) then return false end
 	return true
 end
 

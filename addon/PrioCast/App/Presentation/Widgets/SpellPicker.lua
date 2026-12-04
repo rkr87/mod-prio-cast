@@ -68,7 +68,7 @@ function ShowSpellPicker(anchor, rowIndex)
 						if b.label.SetTextColor then b.label:SetTextColor(colour[1], colour[2], colour[3]) end
 					else b:SetText(labelText) end
 					b:SetScript("OnClick", CreateSelectSpellAction(self, item))
-					-- Items and companions get their real tooltip; spells get theirs.
+					-- Items get their own tooltip; spells get theirs.
 					b:SetScript("OnEnter", CreatePickerEntryTooltipAction(item))
 					b:SetScript("OnLeave", HideGameTooltipAction)
 					b:Show()
