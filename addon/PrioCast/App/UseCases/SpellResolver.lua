@@ -34,21 +34,40 @@ function ResolveEquippedItemRef(name)
 	end
 	return nil
 end
+-- True when the player is carrying the item right now (worn or in a bag).
+-- An item row whose item has been used up is still a valid rotation row; the
+-- row is simply skipped at cast time until more are acquired.
+function IsItemCarried(itemId)
+	if not itemId then return false end
+	if ApplicationPorts.items and ApplicationPorts.items.isEquipped then
+		if ApplicationPorts.items.isEquipped(itemId) then return true end
+	end
+	for _, item in ipairs((ApplicationPorts.items and ApplicationPorts.items.bags and ApplicationPorts.items.bags()) or {}) do
+		if item.id == itemId then return true end
+	end
+	return false
+end
+
 function IsSpellKnown(spell)
 	-- Saved lists persist the wire form ("~i<id>"), drafts and the editor use
 	-- "item:<id>"; both name the same item.
 	local itemId = ParseItemRowToken(spell) or ParseItemWireToken(spell)
-	if itemId then
-		-- An item row is "known" when the player can use it right now.
-		if ApplicationPorts.items and ApplicationPorts.items.isEquipped then
-			if ApplicationPorts.items.isEquipped(itemId) then return true end
-		end
-		for _, item in ipairs((ApplicationPorts.items and ApplicationPorts.items.bags and ApplicationPorts.items.bags()) or {}) do
-			if item.id == itemId then return true end
-		end
-		return false
-	end
+	if itemId then return IsItemCarried(itemId) end
 	return ApplicationPorts.spellbook.isKnown(spell, savedSpellIds())
+end
+
+-- A row stays in the rotation when its item is missing; it is not an error like
+-- an unlearnt spell, so it gets its own predicate for the warning border.
+function IsItemRowMissingItem(spell)
+	local itemId = ParseItemRowToken(spell) or ParseItemWireToken(spell)
+	if not itemId then return false end
+	return not IsItemCarried(itemId)
+end
+
+-- One question for every caller that decides whether a row may stay enabled:
+-- "can this row be kept?" A missing item can; an unlearnt spell cannot.
+function RowIsUsable(spell)
+	return IsSpellKnown(spell) or IsItemRowMissingItem(spell)
 end
 function GetSpellDisplayData(spell)
 	return ApplicationPorts.spellbook.displayData(spell, savedSpellIds())
