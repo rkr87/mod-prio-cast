@@ -137,6 +137,11 @@ int main()
     RegisterItem(5512, "Healthstone");
     RegisterItem(40483, "Gnomish Lightning Generator");
     RegisterItem(42643, "Titanium Earthguard Chain");
+    // On-use spells make these items usable; 5512's Healthstone has none, which
+    // is what renders it a "no on-use effect" case below.
+    sObjectMgr->SetOnUseSpell(6948, 8690);
+    sObjectMgr->SetOnUseSpell(42643, 67670);
+    sObjectMgr->SetOnUseSpell(40483, 67826);
 
     PrioCastCommand cmd;
     Player player;
@@ -2297,7 +2302,9 @@ int main()
     Unit* matrixAlly = mkUnit(false, 1.0f, 0.0f); matrixAlly->victim = &player;
     Unit* deadDummy = mkUnit(false, 100.0f, 100.0f, false); deadDummy->name = "DeadDummy";
     Unit* matrixPet = mkUnit(false, 100.0f, 0.0f); player.pet = matrixPet;
-    player.items[6948] = 2;
+    // Hearthstone is worn, so it counts once through the equipment slot. It is
+    // not also duplicated into the bags: the real GetItemCount spans both, and a
+    // worn unique item has no bag copy.
     player.equipped[13] = 6948;          // trinket slot
     player.dispellableAuras.push_back({ false, false, DISPEL_DISEASE, 1, 1 });
     Spell matrixCast(matrixTarget, sSpellMgr->GetSpellInfo(13655), TRIGGERED_NONE, ObjectGuid::Empty);
@@ -2326,7 +2333,7 @@ int main()
         {"aura:Rend>=2", "true"}, {"aura(@target,@self):Rend>=3", "true"},
         {"auratime:Rend>2", "true"}, {"auratime(@target,@self):Rend>=3", "true"},
         {"ready:Mortal Strike", "true"}, {"usable:Mortal Strike", "true"},
-        {"candispel(@self):Abolish Disease", "true"}, {"item:6948>=2", "true"},
+        {"candispel(@self):Abolish Disease", "true"}, {"item:6948>=1", "true"},
         {"isequipped:#6948", "true"}, {"isequipped:Not Equipped", "false"},
     };
     for (DebugSignatureCase const& test : debugSignatures)
@@ -2469,7 +2476,7 @@ int main()
     checkComparators("helpers(@self)", 1.0);
     checkComparators("aura(@target):Rend", 3.0);
     checkComparators("auratime(@target):Rend", 3.0);
-    checkComparators("item:#6948", 2.0);
+    checkComparators("item:#6948", 1.0);
 
     // Exhaustive selector/signature matrix: every server-side @spec in every
     // unit-bearing signature, including all ordered targeting() selector pairs.
@@ -2668,10 +2675,18 @@ int main()
               g_casts.empty() && player.itemUseCasts[6948] == 1);
 
         resetWorld(); resetPlayer(player);
-        player.items[5512] = 2;
-        press(h, player, "~i5512");
+        player.items[40483] = 1;   // an on-use item carried in a bag
+        press(h, player, "~i40483");
         check("item row uses a bag item when it is not equipped",
-              g_casts.empty() && player.itemUseCasts[5512] == 1);
+              g_casts.empty() && player.itemUseCasts[40483] == 1);
+
+        // Healthstone has no on-use spell in this fixture, so the row must fall
+        // through rather than fire a use the item cannot perform.
+        resetWorld(); resetPlayer(player);
+        player.items[5512] = 2;
+        press(h, player, "~i5512|~5308");
+        check("an item with no on-use effect falls through to the next row",
+              player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
 
         resetWorld(); resetPlayer(player);
         press(h, player, "~i6948");
@@ -2699,9 +2714,9 @@ int main()
               player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
 
         resetWorld(); resetPlayer(player);
-        player.items[5512] = 1;
-        press(h, player, "~i5512");
-        check("bag items need no isequipped guard", player.itemUseCasts[5512] == 1);
+        player.items[40483] = 1;
+        press(h, player, "~i40483");
+        check("bag items need no isequipped guard", player.itemUseCasts[40483] == 1);
 
         // Named form resolves through the item template registry.
         resetWorld(); resetPlayer(player);
@@ -2740,6 +2755,15 @@ int main()
         player.equipped[2] = 42643;
         press(h, player, "[isequipped:#67670]~i42643|~5308");
         check("isequipped matches the item id, not the on-use spell id",
+              player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
+
+        // An item on cooldown must not consume the press: report it and let a
+        // later row act instead.
+        resetWorld(); resetPlayer(player);
+        player.equipped[13] = 6948;
+        player.spellHistory.AddCooldown(8690, 6948);
+        press(h, player, "~i6948|~5308");
+        check("an item on cooldown falls through to the next row",
               player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
 
         // A spell row is unaffected: still cast as a spell, item path untouched.

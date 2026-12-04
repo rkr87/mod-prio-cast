@@ -186,41 +186,84 @@ static SpellMgrStub g_spellMgrInstance;
 [[maybe_unused]] static SpellMgrStub* sSpellMgr = &g_spellMgrInstance;
 
 // ---------------- object manager (item templates) ----------------
+// Mirrors the real ItemTemplate shape closely enough to compile the module
+// against it: on-use spells live in Spells[] tagged by SpellTrigger.
+enum ItemSpelltriggerType : uint32
+{
+    ITEM_SPELLTRIGGER_ON_USE          = 0,
+    ITEM_SPELLTRIGGER_ON_EQUIP        = 1,
+    ITEM_SPELLTRIGGER_CHANCE_ON_HIT   = 2,
+    ITEM_SPELLTRIGGER_SOULSTONE       = 4,
+    ITEM_SPELLTRIGGER_ON_NO_DELAY_USE = 5,
+    ITEM_SPELLTRIGGER_LEARN_SPELL_ID  = 6
+};
+static constexpr uint8 MAX_ITEM_PROTO_SPELLS = 5;
+
+struct _Spell
+{
+    std::int32_t SpellId = 0;
+    uint32 SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
+    std::int32_t SpellCharges = 0;
+};
+
 struct ItemTemplate {
     uint32 ItemId = 0;
     std::string Name;
+    _Spell Spells[MAX_ITEM_PROTO_SPELLS];
+};
+
+// A concrete Item so GetItemByEntry/IsEquipped/GetTemplate behave like the core.
+// The core declares this in ItemTemplate.h, after the struct.
+using ItemTemplateContainer = std::unordered_map<uint32, ItemTemplate>;
+
+class Item {
+    ItemTemplate const* proto_;
+    uint8 slot_;
+    bool inBag_;
+public:
+    Item() : proto_(nullptr), slot_(0), inBag_(true) {}
+    Item(ItemTemplate const* proto, uint8 slot, bool inBag) : proto_(proto), slot_(slot), inBag_(inBag) {}
+    ItemTemplate const* GetTemplate() const { return proto_; }
+    uint32 GetEntry() const { return proto_ ? proto_->ItemId : 0; }
+    uint8 GetSlot() const { return slot_; }
+    bool IsEquipped() const { return !inBag_ && slot_ < 19; }
 };
 class ObjectMgrStub {
-    mutable std::unordered_map<uint32, ItemTemplate> cache_;
+    mutable std::unordered_map<uint32, ItemTemplateContainer> store_;
 public:
-    ItemTemplate const* GetItemTemplateByName(std::string const& name) const {
-        // The module normalises a reference by lowercasing and dropping spaces,
-        // so the lookup key is built the same way and compared against the same
-        // normalised template names.
-        auto normalise = [](std::string const& value) {
-            std::string out;
-            out.reserve(value.size());
-            for (char c : value)
-                if (c != ' ' && c != '\t') out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-            return out;
-        };
-        std::string key = normalise(name);
-        for (auto const& entry : g_itemNamesById()) {
-            if (normalise(entry.first) != key) continue;
-            ItemTemplate& t = cache_[entry.second];
-            t.ItemId = entry.second;
-            t.Name = entry.first;
-            return &t;
+    // The real ObjectMgr exposes the whole template map, not a name lookup.
+    ItemTemplateContainer const* GetItemTemplateStore() const {
+        ItemTemplateContainer& store = store_[0];
+        store.clear();
+        for (auto const& entry : g_itemIdByName()) {
+            ItemTemplate& t = store[entry.first];
+            t.ItemId = entry.first;
+            t.Name = entry.second;
+            ApplyTrigger(t);
         }
-        return nullptr;
+        return &store;
     }
     ItemTemplate const* GetItemTemplate(uint32 id) const {
         auto it = g_itemIdByName().find(id);
         if (it == g_itemIdByName().end()) return nullptr;
-        ItemTemplate& t = cache_[id];
+        ItemTemplateContainer* store = &store_[0];
+        ItemTemplate& t = (*store)[id];
         t.ItemId = id;
         t.Name = it->second;
+        ApplyTrigger(t);
         return &t;
+    }
+    // Test-only: give an item an on-use spell so the item-use path is exercised.
+    // GetItemTemplateStore() rebuilds the store from the registry, so the trigger
+    // is recorded separately and reapplied there; otherwise SetOnUseSpell would
+    // be wiped by the next store rebuild.
+    std::unordered_map<uint32, uint32> onUseSpells_;
+    void SetOnUseSpell(uint32 id, uint32 spellId) { onUseSpells_[id] = spellId; }
+    void ApplyTrigger(ItemTemplate& t) const {
+        auto it = onUseSpells_.find(t.ItemId);
+        if (it == onUseSpells_.end()) return;
+        t.Spells[0].SpellId = static_cast<std::int32_t>(it->second);
+        t.Spells[0].SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
     }
 };
 static ObjectMgrStub g_objectMgrInstance;
@@ -350,6 +393,31 @@ public:
 };
 inline Creature* Unit::ToCreature() { return dynamic_cast<Creature*>(this); }
 inline constexpr uint32 CREATURE_ELITE_WORLDBOSS = 3;
+
+// Inventory check results used by the item-use path; only OK matters here.
+enum InventoryResult : uint8
+{
+    EQUIP_ERR_OK = 0,
+    EQUIP_ERR_CANT_CARRY_MORE = 1,
+    EQUIP_ERR_ITEM_NOT_FOUND  = 2
+};
+
+// Mirrors SpellHistory's cooldown query surface, including the item-id form the
+// core uses for items that share a spell but keep separate cooldowns.
+class SpellHistory
+{
+public:
+    std::unordered_set<uint64> cooldowns;   // (spellId << 32) | itemId
+    bool HasCooldown(SpellInfo const* info, uint32 itemId = 0, bool = false) const {
+        return info && HasCooldown(info->Id, itemId);
+    }
+    bool HasCooldown(uint32 spellId, uint32 itemId = 0, bool = false) const {
+        return cooldowns.count((uint64(spellId) << 32) | itemId) != 0;
+    }
+    void AddCooldown(uint32 spellId, uint32 itemId = 0) {
+        cooldowns.insert((uint64(spellId) << 32) | itemId);
+    }
+};
 
 // real-ish SpellCastTargets
 class SpellCastTargets {
@@ -492,33 +560,61 @@ public:
     Group* GetGroup() const { return groupPtr; }
     uint8 subGroup = 0;
     uint8 GetSubGroup() const { return subGroup; }
+    // Bag contents only; equipped items are tracked in equipped below so the
+    // stub can mirror the core, where GetItemCount spans both.
     std::unordered_map<uint32, uint32> items;
-    uint32 GetItemCount(uint32 item) const {
+    // Equipped items by inventory slot (EQUIPMENT_SLOT_* numbering).
+    std::unordered_map<uint8, uint32> equipped;
+    // Like the core: equipment slots, keyring and bags all count.
+    uint32 GetItemCount(uint32 item, bool = false, Item* = nullptr) const {
+        uint32 count = 0;
         auto it = items.find(item);
-        return it == items.end() ? 0 : it->second;
+        if (it != items.end()) count += it->second;
+        for (auto const& slot : equipped)
+            if (slot.second == item) ++count;
+        return count;
     }
     bool HasItemCount(uint32 item, uint32 count = 1, bool = false) const {
         return GetItemCount(item) >= count;
     }
-    // Equipped items by inventory slot (EQUIPMENT_SLOT_* numbering).
-    std::unordered_map<uint8, uint32> equipped;
-    bool IsEquippedItem(uint32 item) const {
+    // The core finds a worn or carried item the same way and lets IsEquipped decide.
+    Item* GetItemByEntry(uint32 entry) const {
+        auto owned = ownedItem(entry);
+        return owned ? owned : nullptr;
+    }
+    // Keyed by entry so a pointer stays valid for the life of the Player; the
+    // callers hold it across a GetItemByEntry -> CanUseItem -> CastItemUseSpell
+    // sequence and must not have it overwritten mid-way.
+    mutable std::unordered_map<uint32, Item> itemObjects_;
+    Item* ownedItem(uint32 entry) const {
         for (auto const& slot : equipped)
-            if (slot.second == item) return true;
-        return false;
+            if (slot.second == entry) {
+                Item& item = itemObjects_[entry];
+                item = Item(sObjectMgr->GetItemTemplate(entry), slot.first, false);
+                return &item;
+            }
+        if (items.count(entry)) {
+            Item& item = itemObjects_[entry];
+            item = Item(sObjectMgr->GetItemTemplate(entry), 23, true);
+            return &item;
+        }
+        return nullptr;
     }
     // Item on-use casts are tracked separately from spell casts so tests can
     // assert the module used the item rather than casting its spell directly.
     std::unordered_map<uint32, uint32> itemUseCasts;
-    bool UseEquippedItem(uint32 item, Unit* = nullptr, bool = false) {
-        if (!IsEquippedItem(item)) return false;
-        ++itemUseCasts[item];
-        return true;
-    }
-    bool UseBagItem(uint32 item, Unit* = nullptr) {
-        if (GetItemCount(item) == 0) return false;
-        ++itemUseCasts[item];
-        return true;
+    SpellHistory spellHistory;
+    SpellHistory* GetSpellHistory() { return &spellHistory; }
+    InventoryResult CanUseItem(Item*, bool = true) const { return EQUIP_ERR_OK; }
+    // Mirrors Player::CastItemUseSpell: fires the template's ON_USE spells.
+    void CastItemUseSpell(Item* item, SpellCastTargets const&, uint8 = 0, uint32 = 0) {
+        if (!item) return;
+        ItemTemplate const* proto = item->GetTemplate();
+        if (!proto) return;
+        bool fired = false;
+        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+            if (proto->Spells[i].SpellId && proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE) fired = true;
+        if (fired) ++itemUseCasts[item->GetEntry()];
     }
     std::unordered_set<uint32> known = {5308, 12294, 34428, 7384, 13655, 2457, 9999, 47322};
     std::unordered_set<uint32> onCd;
