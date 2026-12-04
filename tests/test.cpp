@@ -138,11 +138,13 @@ int main()
     RegisterItem(5512, "Healthstone");
     RegisterItem(40483, "Gnomish Lightning Generator");
     RegisterItem(42643, "Titanium Earthguard Chain");
+    RegisterItem(22829, "Super Healing Potion");
     // On-use spells make these items usable; 5512's Healthstone has none, which
     // is what renders it a "no on-use effect" case below.
     sObjectMgr->SetOnUseSpell(6948, 8690);
     sObjectMgr->SetOnUseSpell(42643, 67670);
     sObjectMgr->SetOnUseSpell(40483, 67826);
+    sObjectMgr->SetOnUseSpell(22829, 27235);
 
     PrioCastCommand cmd;
     Player player;
@@ -1753,6 +1755,29 @@ int main()
         pairedTransaction = pairedTransaction || (raw && parsed);
     }
     check("raw payload, name and compiled rows are submitted as one database transaction", pairedTransaction);
+    // --- Test 51d2: an item row must keep its id in the parsed table. Saving it
+    // as spell_id = 0 loses the item, and the trigger then has nothing to use.
+    resetWorld(); resetPlayer(player);
+    SendTaggedPCCommand(cmd, &h, "set Item_List ~i22829");
+    bool itemRowStored = false;
+    for (auto const& q : CharacterDatabase.execCalls)
+        if (q.find("INSERT INTO `prio_cast_config_parsed`") != std::string::npos
+            && q.find("`item_id`") != std::string::npos && q.find(", 22829,") != std::string::npos) itemRowStored = true;
+    check("an item row persists its item id in the parsed table", itemRowStored);
+
+    // The trigger must read it back from the parsed table, never the raw payload.
+    // OnStartup establishes the compatibility marker; the reload path then
+    // preloads. Without the marker the module refuses to preload at all.
+    resetWorld();
+    { PrioCastWorldScript worldScript; worldScript.OnStartup(); }
+    CharacterDatabase.preloadRows = {{42, "~i22829"}};
+    CharacterDatabase.preloadParsedRows = {{42, "1", "0", "22829", "0", "1", "0;", "0;"}};
+    { PrioCastWorldScript worldScript; worldScript.OnAfterConfigLoad(true); }
+    resetPlayer(player);
+    player.items[22829] = 1;   // carried, so the row may fire
+    simulateTrigger(player);
+    check("a reloaded item row reaches the trigger from the parsed table",
+          g_casts.empty() && player.itemUseCasts[22829] == 1);
     SendTaggedPCCommand(cmd, &h, "clear");
     bool sawDelete = false;
     for (auto const& q : CharacterDatabase.execCalls)
@@ -1775,7 +1800,7 @@ int main()
     check("cold-start config hook does not touch the DB (create happens at OnStartup)",
           CharacterDatabase.execCalls.empty());
     CharacterDatabase.preloadRows = {{42, "~5308"}};
-    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "1", "0;", "0;"}};
+    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "0", "1", "0;", "0;"}};
     { PrioCastWorldScript worldScript; worldScript.OnStartup(); }
     check("startup with a matching compatibility marker preserves current-format stored rotations",
           !CharacterDatabase.preloadRows.empty() && !CharacterDatabase.preloadParsedRows.empty());
@@ -1794,7 +1819,7 @@ int main()
     CharacterDatabase.execCalls.clear();   // everything from here on is the reload path
     CharacterDatabase.preloadRows = {{42, "~5308"}};   // retained raw view for .pc init
     CharacterDatabase.preloadRotationNames[42] = "Recovered_List";
-    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "1", "0;", "0;"}};
+    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "0", "1", "0;", "0;"}};
     { PrioCastWorldScript worldScript; worldScript.OnAfterConfigLoad(true); }
     size_t createCount = 0;
     for (auto const& q : CharacterDatabase.execCalls)
@@ -1871,7 +1896,7 @@ int main()
     resetWorld();
     CharacterDatabase.seedMetaMarker(legacyLogMarker);
     CharacterDatabase.preloadRows = {{42, "~5308"}};
-    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "1", "0;", "0;"}};
+    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "0", "1", "0;", "0;"}};
     { PrioCastWorldScript worldScript; worldScript.OnStartup(); }
     bool oldDebugCapMarkerPreserved = !CharacterDatabase.preloadRows.empty()
         && GetStoredPayload(42) == "~5308" && CharacterDatabase.metaMarkerValue == currentCompatibility;
@@ -1884,7 +1909,7 @@ int main()
     resetWorld();
     CharacterDatabase.metaMarkerPresent = false;
     CharacterDatabase.preloadRows = {{42, "~5308"}};
-    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "1", "0;", "0;"}};
+    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "0", "1", "0;", "0;"}};
     { PrioCastWorldScript worldScript; worldScript.OnStartup(); }
     check("first startup without a marker submits deletion of unversioned raw and parsed rotations",
         CharacterDatabase.preloadRows.empty() && CharacterDatabase.preloadParsedRows.empty()
@@ -1910,7 +1935,7 @@ int main()
     CharacterDatabase.metaMarkerPresent = false;
     CharacterDatabase.failBeginTransaction = true;
     CharacterDatabase.preloadRows = {{42, "~5308"}};
-    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "1", "0;", "0;"}};
+    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "0", "1", "0;", "0;"}};
     { PrioCastWorldScript worldScript; worldScript.OnStartup(); }
     check("failed compatibility-reset transaction fails closed and does not preload old rotations",
         !CharacterDatabase.metaMarkerPresent && !CharacterDatabase.preloadRows.empty()
@@ -1918,7 +1943,7 @@ int main()
 
     resetWorld();
     CharacterDatabase.preloadRows = {{42, "~5308"}};
-    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "1", "0;", "0;"}};
+    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "0", "1", "0;", "0;"}};
     { PrioCastWorldScript worldScript; worldScript.OnStartup(); }
     check("matching protocol and execution settings preserve stored rotations", !CharacterDatabase.preloadRows.empty()
         && !CharacterDatabase.preloadParsedRows.empty() && GetStoredPayload(42) == "~5308");
@@ -1931,14 +1956,14 @@ int main()
         olderProtocol.replace(protocolAt + 10, protocolEnd - (protocolAt + 10), "999");
     CharacterDatabase.seedMetaMarker(olderProtocol);
     CharacterDatabase.preloadRows = {{42, "~5308"}};
-    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "1", "0;", "0;"}};
+    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "0", "1", "0;", "0;"}};
     { PrioCastWorldScript worldScript; worldScript.OnStartup(); }
     check("protocol change after module upgrade clears raw and parsed rotations", CharacterDatabase.preloadRows.empty()
         && CharacterDatabase.preloadParsedRows.empty() && CharacterDatabase.metaMarkerValue == currentCompatibility);
 
     resetWorld();
     CharacterDatabase.preloadRows = {{42, "~5308"}};
-    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "1", "0;", "0;"}};
+    CharacterDatabase.preloadParsedRows = {{42, "1", "5308", "0", "0", "1", "0;", "0;"}};
     { PrioCastWorldScript worldScript; worldScript.OnStartup(); }
     stubConfig()->values["PrioCast.DisabledConditions"] = "cp";
     LoadPrioCastConfig();
