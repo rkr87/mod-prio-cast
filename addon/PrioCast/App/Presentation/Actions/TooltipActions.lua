@@ -62,21 +62,12 @@ function ShowSpellButtonTooltip(button, spellText)
 		local ok = pcall(GameTooltip.SetSpellByID, GameTooltip, spellId)
 		shown = ok
 	end
-	-- Unlearnt is a warning, not an error: the row is saved and synced, it just
-	-- cannot cast yet, so it reads orange like a missing item.
+	-- The client renders an unlearnt spell's own tooltip, name and all. Orange
+	-- belongs to the picker rows and the warning lines below, not the spell's name.
 	local unlearnt = not IsSpellKnown(spellText) and not IsItemRowMissingItem(spellText)
-	-- A hyperlink can render without an icon, and an unlearnt spell has no icon in
-	-- the client's cache at all, so the tooltip is drawn here instead: the spell's
-	-- own frame is what makes it look like a learnt spell's. Only a learnt spell
-	-- with a real hyperlink keeps the client-rendered form.
-	if unlearnt then shown = false end
 	if not shown then
-		local nameColour = unlearnt and THEME.warningOrange or THEME.accent
-		-- The unlearnt path cannot use SetSpellByID, so the icon has to be drawn
-		-- from the catalogue: without it the tooltip has no icon where a learnt
-		-- spell's would, which is exactly how it looks broken.
-		-- Resolve the icon by id first: ids are locale-proof, and the client can
-		-- answer for an unlearnt spell's texture by id where it cannot by name.
+		-- No client tooltip rendered, so build one: icon by id first, since ids are
+		-- locale-proof and the texture lookup answers for unlearnt spells.
 		local iconPath
 		if spellId and spellId > 0 then iconPath = SpellDisplayIcon("#" .. tostring(spellId)) end
 		if not iconPath or iconPath == UNKNOWN_SPELL_ICON then iconPath = SpellDisplayIcon(spellText) end
@@ -84,10 +75,9 @@ function ShowSpellButtonTooltip(button, spellText)
 		local title = spellName or spellText
 		if type(title) ~= "string" or title == "" then title = spellText end
 		if iconPath then title = CroppedTooltipIcon(iconPath, 16) .. " " .. title end
-		GameTooltip:SetText(title, nameColour[1], nameColour[2], nameColour[3])
+		GameTooltip:SetText(title, THEME.accent[1], THEME.accent[2], THEME.accent[3])
 		if rank and rank ~= "" then
-			local rankColour = unlearnt and THEME.warningOrange or THEME.serverLogText
-			GameTooltip:AddLine(rank, rankColour[1], rankColour[2], rankColour[3])
+			GameTooltip:AddLine(rank, THEME.serverLogText[1], THEME.serverLogText[2], THEME.serverLogText[3])
 		end
 	end
 	if IsItemRowMissingItem(spellText) then
