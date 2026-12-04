@@ -130,6 +130,9 @@ function BuildRotationPage(rotationPage)
 				local enabled = savedEnabled and known and not serverWarning.any and not missingFocus
 				if (serverWarning.any or missingItem) and savedEnabled then
 					enabledFill:SetVertexColor(THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], THEME.alpha.opaque)
+				elseif hasSpell and not known then
+					-- Unlearnt spell: the row cannot run at all, so the tick reads red.
+					enabledFill:SetVertexColor(THEME.error[1], THEME.error[2], THEME.error[3], THEME.alpha.opaque)
 				elseif missingFocus then
 					enabledFill:SetVertexColor(THEME.focusPurple[1], THEME.focusPurple[2], THEME.focusPurple[3], THEME.alpha.opaque)
 				elseif enabled then enabledFill:SetVertexColor(THEME.white[1], THEME.white[2], THEME.white[3], THEME.alpha.opaque)
@@ -244,9 +247,12 @@ function BuildRotationPage(rotationPage)
 			SetServerRuleWarningBorder(row._pcTargetButton, warning.target)
 			SetFocusWarningBorder(row._pcTargetButton, missingFocus and targetUsesFocus, warning.target or warning.focusDisabled)
 			local spellText = rowData and TrimText(rowData.spell or "") or ""
-			-- An item row whose item is not carried keeps its place in the rotation
-			-- and is flagged the same way an unlearnt spell is.
-			SetServerRuleWarningBorder(row._pcSpellButton, spellText ~= "" and not IsSpellKnown(spellText))
+			-- Three distinct states on the spell button: red for a spell the player
+			-- has not learnt, orange for an item they are not carrying (the row
+			-- still works and still syncs), and no border when the row is fine.
+			local missingItem = spellText ~= "" and IsItemRowMissingItem(spellText)
+			SetInvalidConditionBorder(row._pcSpellButton, spellText ~= "" and not IsSpellKnown(spellText) and not missingItem)
+			SetServerRuleWarningBorder(row._pcSpellButton, missingItem)
 			if row._pcTargetButton then
 				local body = TARGET_HELP
 				if targetUsesFocus and missingFocus and not warning.focusDisabled then body = body .. "\n" .. ThemeColourMarkup("focusPurple", L.UI_CONDITION_FOCUS_MISSING_NOTE) end

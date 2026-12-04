@@ -14,8 +14,35 @@ function SpellDisplayIcon(spellText)
 	return GetSpellDisplayIcon(spellText, GetAccountPreference("spellIds"))
 end
 
+-- Item rows carry "~i<id>" on the wire and "item:<id>" in the editor, but the
+-- tooltip the player wants is the item's own, exactly as a spell row shows its
+-- spell's. The id is the only thing needed: the client renders the rest.
+local function ShowItemButtonTooltip(button, itemId, spellText)
+	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	local shown = false
+	if GameTooltip.SetItemByID then
+		local ok = pcall(GameTooltip.SetItemByID, GameTooltip, itemId)
+		shown = ok
+	end
+	if not shown then
+		-- Not in the client's item cache: link the id so the tooltip still works.
+		local link = "item:" .. tostring(itemId)
+		if GameTooltip.SetHyperlink then shown = pcall(GameTooltip.SetHyperlink, GameTooltip, link) end
+	end
+	if not shown then
+		GameTooltip:SetText(SpellRowLabel(spellText), THEME.accent[1], THEME.accent[2], THEME.accent[3])
+	end
+	if IsItemRowMissingItem(spellText) then
+		GameTooltip:AddLine(L.UI_ITEM_NOT_CARRIED_RETAINED, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
+	end
+	GameTooltip:Show()
+end
+
 function ShowSpellButtonTooltip(button, spellText)
 	if not GameTooltip or TrimText(spellText or "") == "" then return end
+	local itemId = ParseItemRowToken(spellText) or ParseItemWireToken(spellText)
+	if itemId then return ShowItemButtonTooltip(button, itemId, spellText) end
 	local spellId, spellName, rank, _, link = SpellDisplayData(spellText)
 	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
 	GameTooltip:ClearLines()
@@ -35,7 +62,7 @@ function ShowSpellButtonTooltip(button, spellText)
 	if IsItemRowMissingItem(spellText) then
 		GameTooltip:AddLine(L.UI_ITEM_NOT_CARRIED_RETAINED, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
 	elseif not IsSpellKnown(spellText) then
-		GameTooltip:AddLine(L.UI_NOT_LEARNED_RETAINED_LOCALLY, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
+		GameTooltip:AddLine(L.UI_NOT_LEARNED_RETAINED_LOCALLY, THEME.error[1], THEME.error[2], THEME.error[3], true)
 		local metadata = ApplicationPorts.spellbook.classSpellMetadata(spellText)
 		if metadata then
 			local sourceKey = ({ trainer = "UI_UNLEARNED_SOURCE_TRAINER", talent = "UI_UNLEARNED_SOURCE_TALENT",
@@ -308,8 +335,8 @@ function CreateSavedListTooltipAction(savedName, savedText, savedRows)
 			local rowDisabled = row.enabled == false or not known
 			local iconPath = SpellDisplayIcon(spell)
 			local missingItem = missingItemReport.rows[rowIndex]
-			local spellLabel = (rowDisabled and not missingItem) and ThemeColourMarkup("error", spell)
-				or (missingItem and ThemeColourMarkup("warningOrange", SpellRowLabel(spell)) or SpellRowLabel(spell))
+			local spellLabel = missingItem and ThemeColourMarkup("warningOrange", SpellRowLabel(spell))
+				or (rowDisabled and ThemeColourMarkup("error", spell) or SpellRowLabel(spell))
 			local warning = ruleReport.rows[rowIndex]
 			local invalidWarning = invalidReport.rows[rowIndex]
 			local detail = iconPath and (CroppedTooltipIcon(iconPath, 16) .. " " .. spellLabel) or spellLabel

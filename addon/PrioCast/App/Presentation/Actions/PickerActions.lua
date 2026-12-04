@@ -28,6 +28,18 @@ function CreateUseTypedSpellAction(picker, editBox)
 	end
 end
 
+-- Hovering a picker row shows what it would add: an item's own tooltip for
+-- items, the spell's for spells. Companions have no castable spell of their own,
+-- so they fall back to their summon spell's tooltip.
+function CreatePickerEntryTooltipAction(entry)
+	return function(button)
+		if not GameTooltip or type(entry) ~= "table" then return end
+		if entry.itemId then return ShowSpellButtonTooltip(button, ItemRowToken(entry.itemId)) end
+		local spellRef = entry.spellId and ("#" .. tostring(entry.spellId)) or entry.spellName or entry.name
+		if spellRef and TrimText(tostring(spellRef)) ~= "" then ShowSpellButtonTooltip(button, tostring(spellRef)) end
+	end
+end
+
 -- The picker offers spells first, then equipped/bag items and vanity
 -- companions. Items and companions are tagged so the row can carry a token the
 -- payload builder understands.

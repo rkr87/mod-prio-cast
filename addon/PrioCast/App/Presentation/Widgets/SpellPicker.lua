@@ -55,6 +55,9 @@ function ShowSpellPicker(anchor, rowIndex)
 					if b.icon then b.icon:SetTexture(item.icon or SpellDisplayIcon(item.name)) end
 					if b.label then b:SetText(""); b.label:SetText(labelText) else b:SetText(labelText) end
 					b:SetScript("OnClick", CreateSelectSpellAction(self, item))
+					-- Items and companions get their real tooltip; spells get theirs.
+					b:SetScript("OnEnter", CreatePickerEntryTooltipAction(item))
+					b:SetScript("OnLeave", HideGameTooltipAction)
 					b:Show()
 			end
 			for i = shown + 1, #self.buttons do self.buttons[i]:Hide() end
