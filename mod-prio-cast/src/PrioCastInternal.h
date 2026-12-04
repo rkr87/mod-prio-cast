@@ -30,8 +30,8 @@ namespace PrioCast::Server
     // addons send protocol 1 and are refused here rather than half-understood,
     // so an outdated server can never silently drop an item row.
     inline constexpr uint32_t PRIOCAST_PROTOCOL_VERSION = 2;
-    inline constexpr char PRIOCAST_MODULE_VERSION[] = "1.1.0";
-    inline constexpr char MAX_ADDON_VERSION[] = "1.1.0";
+    inline constexpr char PRIOCAST_MODULE_VERSION[] = "1.0.11";
+    inline constexpr char MAX_ADDON_VERSION[] = "1.0.6";
     inline constexpr uint32_t MAX_ENTRIES_HARD = 32;
     inline constexpr uint8_t DEBUG_LEVEL_OFF = 0;
     inline constexpr uint8_t DEBUG_LEVEL_CASTS = 1;
