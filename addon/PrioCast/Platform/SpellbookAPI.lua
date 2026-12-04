@@ -20,11 +20,12 @@ WoWSpellAPI = {
 		return ClientResponseModels.spellLink(getSpellLink(...))
 	end or nil,
 	getSpellInfo = getSpellInfo and function(...)
-		-- GetSpellInfo -> name, rank, icon, castTime, minRange, maxRange,
-		-- spellId, spellFamilyName, spellFamilyFlags. Only the leading and family
-		-- fields matter here; the rest are not modelled.
-		local name, rank, icon, _, _, _, spellId, familyName = getSpellInfo(...)
-		return ClientResponseModels.spellInfo(name, rank, icon, spellId, nil, familyName)
+		-- 3.3.5a GetSpellInfo -> name, rank, icon, powerCost, isFunnel, powerType,
+		-- castTime, minRange, maxRange. There is no spell id and no spell family in
+		-- this build: reading further returns would silently yield nils, which is
+		-- how the picker filter once came to depend on data this client never sends.
+		local name, rank, icon = getSpellInfo(...)
+		return ClientResponseModels.spellInfo(name, rank, icon)
 	end or nil,
 	-- GetItemInfo -> name, link, rarity, ilvl, minLevel, type, subType, stacks, equipLoc, icon
 	getItemInfo = getItemInfo and function(itemId)
@@ -34,12 +35,17 @@ WoWSpellAPI = {
 	getSpellTexture = BindWoWGlobal("GetSpellTexture"),
 	isSpellKnown = BindWoWGlobal("IsSpellKnown"),
 	isPlayerSpell = BindWoWGlobal("IsPlayerSpell"),
-	-- Present on 3.3.5a. Used only to keep passive abilities out of the picker:
-	-- they cannot be cast from a rotation row. Returns 1 or nil, never a boolean.
+	-- IsPassiveSpell takes a *spellbook slot index*, not a spell id, and returns
+	-- 1 or nil. Callers must pass a slot; passing an id looks up whatever happens
+	-- to sit at that index and reports the wrong spell's flag.
 	isPassiveSpell = BindWoWGlobal("IsPassiveSpell"),
-	-- The profession flag lives on the spell, not the spellbook tab: a profession
-	-- skill the player has not learnt (Find Minerals) has no tab to read, and
-	-- tab names are localised. GetSpellInfo's 8th return is the spell's family.
-	getSpellInfoFull = getSpellInfo,
+	-- Profession tabs sit past the class tabs and are listed by GetProfessions.
+	-- This is the only reliable profession signal on 3.3.5a: the client does not
+	-- expose a spell family, and tab names are localised.
+	getProfessions = BindWoWGlobal("GetProfessions"),
+	getProfessionInfo = BindWoWGlobal("GetProfessionInfo"),
+	-- GetSpellTexture takes an id or name. Used for unlearnt spells, which have no
+	-- tooltip for SetSpellByID to draw, so the icon must be fetched directly.
+	getSpellTexture = BindWoWGlobal("GetSpellTexture"),
 	getClass = function() return WoWUnitAPI.getClass() end,
 }

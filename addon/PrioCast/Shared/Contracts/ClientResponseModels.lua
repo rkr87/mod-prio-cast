@@ -20,11 +20,10 @@ function ClientResponseModels.spellbookTab(name, texture, offset, count)
 	}
 end
 
-function ClientResponseModels.spellInfo(name, rank, icon, spellId, spellFamily, spellFamilyName)
+-- 3.3.5a GetSpellInfo returns no spell id and no spell family, so the contract
+-- carries only what the client actually sends.
+function ClientResponseModels.spellInfo(name, rank, icon)
 	return {
-		id = numberOr(spellId),
-		spellFamily = spellFamily,
-		spellFamilyName = type(spellFamilyName) == "string" and spellFamilyName or nil,
 		name = type(name) == "string" and name or nil,
 		rank = rank,
 		icon = icon,
