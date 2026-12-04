@@ -130,9 +130,10 @@ function BuildRotationPage(rotationPage)
 				local enabled = savedEnabled and known and not serverWarning.any and not missingFocus
 				if (serverWarning.any or missingItem) and savedEnabled then
 					enabledFill:SetVertexColor(THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], THEME.alpha.opaque)
-				elseif hasSpell and not known then
-					-- Unlearnt spell: the row cannot run at all, so the tick reads red.
-					enabledFill:SetVertexColor(THEME.error[1], THEME.error[2], THEME.error[3], THEME.alpha.opaque)
+				elseif hasSpell and not known and not missingItem then
+					-- An unlearnt spell cannot be enabled at all: the tick is grey and
+					-- clicks are refused, exactly as before items existed.
+					enabledFill:SetVertexColor(THEME.disabled[1], THEME.disabled[2], THEME.disabled[3], THEME.alpha.opaque)
 				elseif missingFocus then
 					enabledFill:SetVertexColor(THEME.focusPurple[1], THEME.focusPurple[2], THEME.focusPurple[3], THEME.alpha.opaque)
 				elseif enabled then enabledFill:SetVertexColor(THEME.white[1], THEME.white[2], THEME.white[3], THEME.alpha.opaque)
@@ -185,7 +186,10 @@ function BuildRotationPage(rotationPage)
 			end)
 			spell:SetScript("OnLeave", function(self)
 				if self.SetBackdropColor then self:SetBackdropColor(THEME.bg2[1], THEME.bg2[2], THEME.bg2[3], THEME.alpha.opaque) end
-				local border = self._pcWarningBorder or THEME.border
+				-- Restore in the same precedence the border setters use, or a red
+				-- unlearnt border is replaced by the default one on mouse-out.
+				local border = self._pcInvalidConditionBorder or self._pcWarningBorder
+					or self._pcFocusWarningBorder or THEME.border
 				if self.SetBackdropBorderColor then self:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or THEME.alpha.opaque) end
 				if self._pcHoverOverlay then self._pcHoverOverlay:Hide() end
 				for _, piece in ipairs(self._pcHoverBorder or {}) do piece:Hide() end

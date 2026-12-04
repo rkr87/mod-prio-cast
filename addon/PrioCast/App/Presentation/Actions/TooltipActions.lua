@@ -55,9 +55,14 @@ function ShowSpellButtonTooltip(button, spellText)
 		local ok = pcall(GameTooltip.SetSpellByID, GameTooltip, spellId)
 		shown = ok
 	end
+	local unlearnt = not IsSpellKnown(spellText) and not IsItemRowMissingItem(spellText)
 	if not shown then
-		GameTooltip:SetText(spellName or spellText, THEME.accent[1], THEME.accent[2], THEME.accent[3])
-		if rank and rank ~= "" then GameTooltip:AddLine(rank, THEME.serverLogText[1], THEME.serverLogText[2], THEME.serverLogText[3]) end
+		local nameColour = unlearnt and THEME.error or THEME.accent
+		GameTooltip:SetText(spellName or spellText, nameColour[1], nameColour[2], nameColour[3])
+		if rank and rank ~= "" then
+			local rankColour = unlearnt and THEME.error or THEME.serverLogText
+			GameTooltip:AddLine(rank, rankColour[1], rankColour[2], rankColour[3])
+		end
 	end
 	if IsItemRowMissingItem(spellText) then
 		GameTooltip:AddLine(L.UI_ITEM_NOT_CARRIED_RETAINED, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
@@ -75,7 +80,9 @@ function ShowSpellButtonTooltip(button, spellText)
 				local level = tonumber(metadata.level)
 				local hint = level and PrioCastLocalise("UI_UNLEARNED_ACQUISITION_LEVEL", { source = sourceLabel, level = level })
 					or PrioCastLocalise("UI_UNLEARNED_ACQUISITION_LEVEL_UNKNOWN", { source = sourceLabel })
-				GameTooltip:AddLine(hint, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
+				-- Every line describing an unlearnt spell reads red, including the
+				-- acquisition hint: it is one state, not two.
+				GameTooltip:AddLine(hint, THEME.error[1], THEME.error[2], THEME.error[3], true)
 			end
 		end
 	end
