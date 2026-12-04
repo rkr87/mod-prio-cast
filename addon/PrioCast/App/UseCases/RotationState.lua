@@ -53,6 +53,7 @@ if testHooks then
 	testHooks.rotationRows = function() return rotationRows end
 	testHooks.validateImport = function(text) return ValidateRotationImport(text) end
 	testHooks.showSpellButtonTooltip = function(button, text) return ShowSpellButtonTooltip(button, text) end
+	testHooks.spellDisplayData = function(text) return SpellDisplayData(text) end
 	testHooks.pickerTooltipAction = function(entry) return CreatePickerEntryTooltipAction(entry) end
 	testHooks.themeColour = function(name) return THEME[name] or THEME.text end
 	testHooks.isPickerSpellOfferable = function(spell) return IsPickerSpellOfferable(spell) end

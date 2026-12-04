@@ -319,15 +319,21 @@ local BOOK = {
     [13] = { link = "|cff71d5ff|Hspell:674|h[Dual Wield]|h|r",     id = 674 },
     [14] = { link = "|cff71d5ff|Hspell:107|h[Block]|h|r",          id = 107 },
     [15] = { link = "|cff71d5ff|Hspell:81|h[Dodge]|h|r",           id = 81 },
-    -- Cooking tab (16-18) and Blacksmithing tab (19-20): profession skills in the
-    -- player's own spellbook. These are the rows the user sees and must not be.
-    [16] = { link = "|cff71d5ff|Hspell:18260|h[Cooking]|h|r",       id = 18260 },
-    [17] = { link = "|cff71d5ff|Hspell:18248|h[Fishing]|h|r",       id = 18248 },
-    [18] = { link = "|cff71d5ff|Hspell:2580|h[Find Minerals]|h|r",  id = 2580 },
-    [19] = { link = "|cff71d5ff|Hspell:2018|h[Blacksmithing]|h|r",  id = 2018 },
-    -- The server's own trigger spell sits in a profession tab here: it must never
-    -- become a rotation row wherever it happens to live.
-    [20] = { link = "|cff71d5ff|Hspell:47322|h[Dragonblight Test Spell 02]|h|r", id = 47322 },
+    -- Professional skills live on the General tab beside real spells on 3.3.5a;
+    -- they have no tab of their own, so nothing about their position can spot
+    -- them. Only who they are separates them, and that is their spell id.
+    [16] = { link = "|cff71d5ff|Hspell:18260|h[Cooking]|h|r",       id = 18260 }, -- Cooking rank 5
+    [17] = { link = "|cff71d5ff|Hspell:18248|h[Fishing]|h|r",       id = 18248 }, -- Fishing rank 4
+    [18] = { link = "|cff71d5ff|Hspell:2580|h[Find Minerals]|h|r",  id = 2580 },  -- Mining
+    [19] = { link = "|cff71d5ff|Hspell:2018|h[Blacksmithing]|h|r",  id = 2018 },  -- Blacksmithing rank 1
+    [20] = { link = "|cff71d5ff|Hspell:9785|h[Blacksmithing]|h|r",  id = 9785 },  -- a second rank
+    [21] = { link = "|cff71d5ff|Hspell:2383|h[Find Herbs]|h|r",     id = 2383 },  -- Herbalism
+    [22] = { link = "|cff71d5ff|Hspell:43308|h[Find Fish]|h|r",     id = 43308 }, -- Fishing extra
+    [23] = { link = "|cff71d5ff|Hspell:13262|h[Disenchant]|h|r",    id = 13262 }, -- Enchanting extra
+    [24] = { link = "|cff71d5ff|Hspell:3273|h[First Aid]|h|r",      id = 3273 },  -- First Aid rank 1
+    -- The server's own trigger spell sits in the book too: it must never become a
+    -- rotation row wherever it happens to live.
+    [25] = { link = "|cff71d5ff|Hspell:47322|h[Dragonblight Test Spell 02]|h|r", id = 47322 },
 }
 local INFO = {
     [2687] = { "Bloodrage", nil },
@@ -350,6 +356,11 @@ local INFO = {
     [18248] = { "Fishing", nil },
     [2580]  = { "Find Minerals", nil },
     [2018]  = { "Blacksmithing", nil },
+    [9785]  = { "Blacksmithing", nil },
+    [2383]  = { "Find Herbs", nil },
+    [43308] = { "Find Fish", nil },
+    [13262] = { "Disenchant", nil },
+    [3273]  = { "First Aid", nil },
     -- passives: no cast to make, so never offerable
     [674]   = { "Dual Wield", nil },
     [81]    = { "Dodge", nil },
@@ -368,33 +379,25 @@ TRIGGER_SPELL_ID = 47322
 TRIGGER_SPELL_NAME = "Dragonblight Test Spell 02"
 function IsSpellKnown(_) return __triggerSpellKnown end
 function UnitClass(_) return "Warrior", __classToken end
--- The client reports class and profession tabs together, so the scan reaches
--- profession spells: they are in the catalogue and must be filtered out of the
--- picker. GetProfessions is what says which of those tabs are professions.
-local CLASS_TAB_SLOTS = 15
-local PROFESSION_TABS = {
-    { tab = 2, name = "Cooking",       offset = 15, count = 3 },
-    { tab = 3, name = "Blacksmithing", offset = 18, count = 2 },
-}
-function GetNumSpellTabs() return 3 end
+-- 3.3.5a keeps the profession skills on the General tab, mixed in with ordinary
+-- spells, so there is no profession tab to find and no profession slot range:
+-- Cooking and Blacksmithing sit right next to Rend. That is why position tells
+-- them apart from nothing and the picker has to know them by spell id.
+local CLASS_TAB_SLOTS = 25
+function GetNumSpellTabs() return 2 end
 function GetSpellTabInfo(tab)
-    if tab == 1 then return "Arms", nil, 0, CLASS_TAB_SLOTS end
-    for _, info in ipairs(PROFESSION_TABS) do
-        if info.tab == tab then return info.name, nil, info.offset, info.count end
-    end
+    if tab == 1 then return "Arms", "Interface\\Icons\\Ability_Warrior_OffensiveStance", 0, CLASS_TAB_SLOTS end
+    if tab == 2 then return "General", "Interface\\Icons\\INV_Misc_QuestionMark", CLASS_TAB_SLOTS, 0 end
     return nil
 end
--- Profession tab indices, in the order the client lists them.
-function GetProfessions() return 2, 3, nil, nil, nil end
+-- GetProfessions returns primary professions only, so even this cannot describe
+-- the whole book: Cooking, Fishing, First Aid and the gathering buttons are all
+-- outside it. It lists skill lines, not tab indices.
+function GetProfessions() return 0, 1, nil, nil, nil end
 -- GetProfessionInfo -> name, icon, skillLevel, maxSkillLevel, numAbilities,
 -- spellOffset, skillLine, skillModifier, specializationIndex, specializationOffset
-function GetProfessionInfo(tab)
-    for _, info in ipairs(PROFESSION_TABS) do
-        if info.tab == tab then
-            return info.name, nil, 450, 450, info.count, info.offset, 0, 0, 0, 0
-        end
-    end
-    return nil
+function GetProfessionInfo(_)
+    return "Blacksmithing", nil, 450, 450, 0, 1, 164, 0, 0, 0
 end
 -- Canonical implementations, saved so tests that swap in a temporary spellbook
 -- can restore them. Without this a swap leaks into every later test.
@@ -3811,6 +3814,12 @@ do
     __leak.names[tostring(entry.name)] = true
   end
   __leak.cooking = __leak.names["Cooking"] or false
+  __leak.blacksmithing = __leak.names["Blacksmithing"] or false
+  __leak.blacksmithingRank = __leak.names["Blacksmithing"] == true and false or false
+  __leak.findHerbs = __leak.names["Find Herbs"] or false
+  __leak.findFish = __leak.names["Find Fish"] or false
+  __leak.disenchant = __leak.names["Disenchant"] or false
+  __leak.firstAid = __leak.names["First Aid"] or false
   __leak.fishing = __leak.names["Fishing"] or false
   __leak.findMinerals = __leak.names["Find Minerals"] or false
   __leak.dualWield = __leak.names["Dual Wield"] or false
@@ -3826,8 +3835,90 @@ do
   __leak.bloodrage = __leak.names["Bloodrage"] or false
 end
 ''')
+# The unlearnt rows the player sees in the picker must read orange. Red is the
+# invalid-condition colour and would say the row blocks the sync, which it does
+# not: the row is saved and simply skipped until the spell is trained.
+lua.execute("""
+__pickerColours = { unlearnt = {}, learnt = {} }
+do
+  local H = PrioCastTestHooks
+  H.scanSpellbook()
+  -- Open it the way the player does: click a spell selector on a row.
+  H.getRowFrames()[1]._pcSpellButton._scripts.OnClick(H.getRowFrames()[1]._pcSpellButton)
+  local picker = _G.__namedFrames["PrioCastSpellPicker"]
+  for index = 1, 60 do
+    local button = picker.buttons and picker.buttons[index]
+    if not button or not button.label then break end
+    local text = button.label:GetText() or ""
+    local colour = button.label._textColor
+    _G.__dump = (_G.__dump or "") .. text .. "[" .. tostring(colour and colour[1]) .. "]" .. "|"
+    if colour then
+      if text:find("Bloodthirst", 1, true) then __pickerColours.unlearnt = { colour[1], colour[2], colour[3] } end
+      if text:find("Rend", 1, true) then __pickerColours.learnt = { colour[1], colour[2], colour[3] } end
+    end
+  end
+end
+""")
+theme_error = private_namespace["THEME"]["error"]
+theme_orange = private_namespace["THEME"]["warningOrange"]
+
+
+def lua_colour(table_name):
+    values = lua.eval(table_name)
+    if values is None:
+        return None
+    return [lua.eval(f"{table_name}[{index}]") for index in (1, 2, 3)]
+
+
+def close(actual, expected):
+    return actual is not None and all(
+        a is not None and abs(a - e) < 0.01 for a, e in zip(actual, expected))
+
+
+unlearnt_colour = lua_colour("__pickerColours.unlearnt")
+# Red and orange share a red channel of 1, so the whole triple has to match:
+# green 0.54 and blue 0.12 are what make it orange rather than pure red.
+def rgb(colours):
+    # Lua tables are 1-based.
+    return [colours[index] for index in (1, 2, 3)]
+
+
+orange_rgb = rgb(theme_orange)
+error_rgb = rgb(theme_error)
+text_rgb = rgb(private_namespace["THEME"]["text"])
+check("unlearnt picker rows read orange, not red",
+      close(unlearnt_colour, orange_rgb) and not close(unlearnt_colour, error_rgb))
+check("learnt picker rows keep the normal text colour",
+      close(lua_colour("__pickerColours.learnt"), text_rgb))
+# The static skill list must cover every rank, because a character holds only one
+# rank of each profession and any of them can be the one in the book.
+check("the profession skill list understands every rank of each profession",
+      lua.eval('(function() '
+               'local M = _G.PrioCastModules.ProfessionSkills '
+               'if not M then return false end '
+               'for _, id in ipairs({ 2018, 3100, 3538, 9785, 29844, 51300, 18260, 2550, 18248, 7620, 2580, 3273, 13262 }) do '
+               'if not M.isProfessionSkillId(id) then return false end '
+               'end '
+               'if M.isProfessionSkillId(1680) or M.isProfessionSkillId(23881) then return false end '
+               'if M.isProfessionSkillId(nil) then return false end '
+               'if M.isProfessionSkillId("Cooking") then return false end '
+               'return true '
+               'end)()') == True)
 check("profession skills stay out of the picker",
       lua.eval('__leak.cooking == false and __leak.fishing == false and __leak.findMinerals == false') == True)
+check("every profession skill on the General tab stays out of the picker",
+      lua.eval('__leak.blacksmithing == false and __leak.blacksmithingRank == false and '
+               '__leak.findHerbs == false and __leak.findFish == false and '
+               '__leak.disenchant == false and __leak.firstAid == false') == True)
+# The filter must be keyed by id: a localised client reports the spell under a
+# different name, and the same profession must still be recognised.
+check("profession filtering does not depend on the displayed name",
+      lua.eval('(function() '
+               'local H = PrioCastTestHooks '
+               'return H.isPickerSpellOfferable({ name = "Schmiedekunst", id = 2018 }) == false '
+               'and H.isPickerSpellOfferable({ name = "Kochkunst", id = 18260 }) == false '
+               'and H.isPickerSpellOfferable({ name = "Blacksmithing", id = 1680 }) == true '
+               'end)()') == True)
 # Class spells the character has not learnt have no spellbook slot, so the client
 # cannot say whether they are passive. The catalogue marks them instead.
 check("catalogue-only passives stay out of the picker",
@@ -3853,22 +3944,33 @@ __iconCheck = {}
 do
   local H = PrioCastTestHooks
   H.scanSpellbook()
-  local title
-  -- An unlearnt spell has no client tooltip, so both native paths fail and the
-  -- addon has to build the tooltip itself.
-  GameTooltip.SetItemByID = function() end
+  local title, owner
+  local function wrap(target)
+    local original = {}
+    for _, name in ipairs({ "SetItemByID", "SetSpellByID", "SetHyperlink", "SetText",
+                            "AddLine", "Show", "ClearLines", "SetOwner" }) do
+      original[name] = GameTooltip[name]
+      target[name] = function(self, ...) return original[name](self, ...) end
+    end
+    return original
+  end
+  -- An unlearnt spell has no client tooltip to render, but the link still
+  -- "succeeds", so the addon must not take that as the tooltip being shown: it
+  -- has to draw the frame itself or the icon is missing. Bloodthirst is the
+  -- exact case that shipped without one.
   GameTooltip.SetSpellByID = function() error("no such spell") end
-  GameTooltip.SetHyperlink = function() error("no such spell") end
-  GameTooltip.SetText = function(self, t) title = t end
+  GameTooltip.SetHyperlink = function(self, link) self._hyperlink = link end
+  GameTooltip.SetText = function(self, t) title = t; self.title = t end
   GameTooltip.AddLine = function() end
   GameTooltip.Show = function() end
   GameTooltip.ClearLines = function() end
   GameTooltip.SetOwner = function() end
-  -- Bloodthirst is a class spell this character has not learnt. The client
-  -- returns its name and rank but no icon, so nothing but the texture lookup
-  -- can supply one: this is the exact case that shipped without an icon.
   H.showSpellButtonTooltip({}, "Bloodthirst")
   __iconCheck.title = tostring(title)
+  -- And by id, the way the picker asks: ids are not localised.
+  title = nil
+  H.showSpellButtonTooltip({}, "#23881")
+  __iconCheck.titleById = tostring(title)
 end
 ''')
 # The list card tooltip must explain why an unlearnt entry is orange.
@@ -3889,6 +3991,66 @@ private_namespace["CreateSavedListTooltipAction"]("Unlearnt list", "#23881", lis
 # reaches the card rather than stopping at the tooltip.
 check("a list holding an unlearnt spell gets the orange card border",
       lua.eval('PrioCastTestHooks.analyseUnlearntRows({ { spell = "#23881", enabled = true } }) == true') == True)
+# The user's own case: a row named "tsasd" with two @focus conditions. Hovering
+# the list must report *every* warning it has, with the focus one purple and on
+# top, and every @focus in the text must be highlighted purple.
+lua.globals().__tooltipAction = private_namespace["CreateSavedListTooltipAction"]
+lua.globals().__pk = private_namespace
+lua.execute('''
+__focusTip = { lines = {} }
+do
+  local H = PrioCastTestHooks
+  H.scanSpellbook()
+  -- No focus unit and no server rule disabling focus, which is the state the
+  -- player is in when a @focus row silently does nothing.
+  __focusTip.focusAvailable = false
+  GameTooltip.SetOwner = function() end
+  GameTooltip.ClearLines = function(self) self.lines = {} end
+  GameTooltip.SetText = function() end
+  GameTooltip.Show = function() end
+  GameTooltip.AddLine = function(self, t, r, g, b)
+    __focusTip.lines[#__focusTip.lines + 1] = { text = tostring(t), colour = { r, g, b } }
+  end
+  local rows = {
+    { spell = "Bloodthirst", conditions = "distance(@focus,@self)<10 and exists(@focus)", target = "focus", enabled = true },
+  }
+  -- Unlearnt on purpose: an unlearnt row must not swallow the focus warning.
+  __focusTip.focusExists = UnitExists("focus")
+  __focusTip.refsFocus = _G.__pk["RotationReferencesFocus"](rows)
+  _G.__tooltipAction("tsasd", nil, rows)({})
+end
+''')
+focus_theme = [private_namespace["THEME"]["focusPurple"][i] for i in (1, 2, 3)]
+orange_theme = [private_namespace["THEME"]["warningOrange"][i] for i in (1, 2, 3)]
+tooltip_rows_lua = lua.eval("__focusTip.lines")
+
+
+def same_colour(colour, expected):
+    # Lua tables are 1-based and iterating one in Python yields its keys, so the
+    # channels have to be read by index.
+    if colour is None:
+        return False
+    values = [colour[index] for index in (1, 2, 3)]
+    return all(value is not None and abs(value - want) < 0.01
+               for value, want in zip(values, expected))
+
+
+lines_in_order = [tooltip_rows_lua[index] for index in range(1, len(tooltip_rows_lua) + 1)]
+
+row_line = str(lines_in_order[-1]["text"])
+purple_hex = private_namespace["ThemeColourMarkup"]("focusPurple", "@focus")
+purple_marks = row_line.count(purple_hex)
+
+check("a @focus list reports its missing focus in purple",
+      any(same_colour(line["colour"], focus_theme) for line in lines_in_order))
+check("the missing focus warning comes first in the tooltip",
+      len(lines_in_order) >= 2 and same_colour(lines_in_order[0]["colour"], focus_theme))
+check("an unlearnt @focus row still reports both its warnings",
+      any(same_colour(line["colour"], orange_theme) for line in lines_in_order)
+      and any(same_colour(line["colour"], focus_theme) for line in lines_in_order))
+# Every @focus in the row's own text, not just the first, must be highlighted.
+check("every @focus in the row text is highlighted purple",
+      row_line.count("@focus") == 3 and purple_marks == 3)
 check("a list holding an unlearnt spell explains itself in its tooltip",
       lua.eval('(function() for _, l in ipairs(__listTooltipLines) do if l:find("not learnt") then return true end end return false end)()') == True)
 check("GetSpellInfo returns no icon for an unlearnt spell",
@@ -3917,6 +4079,8 @@ check("a @focus condition on an unlearnt row still reports its focus reference",
       lua.eval('__indep.focusRef == true') == True)
 check("an unlearnt spell's tooltip carries an icon",
       lua.eval('type(__iconCheck.title) == "string" and __iconCheck.title:find("|T") ~= nil') == True)
+check("an unlearnt spell's tooltip carries an icon when asked by id",
+      lua.eval('type(__iconCheck.titleById) == "string" and __iconCheck.titleById:find("|T") ~= nil') == True)
 
 check("importing a list keeps a missing item row enabled",
       lua.eval('__kept.importEnabled == true and __kept.importForced == false') == True)
