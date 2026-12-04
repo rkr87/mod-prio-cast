@@ -126,7 +126,8 @@ namespace PrioCast::Server
     }
 
     // Create the current schema at startup and verify that it is available.
-    // Schema upgrades are intentionally handled outside the module.
+    // Only additive upgrades are applied here; anything else is handled outside
+    // the module, as breaking changes bump the protocol and clear stored rows.
     bool DbEnsureSchema()
     {
         for (char const* statement : PRIOCAST_SCHEMA_STATEMENTS)
@@ -137,6 +138,17 @@ namespace PrioCast::Server
             QueryResult result = CharacterDatabase.Query("SHOW COLUMNS FROM `" + std::string(table) + "` LIKE '" + column + "'");
             return result && result->GetRowCount() > 0;
         };
+
+        // Additive upgrade for installs created before item rows were persisted.
+        // CREATE TABLE IF NOT EXISTS cannot add a column, and without this the
+        // parsed insert would fail on every sync after an upgrade. Existing rows
+        // keep item_id = 0, which is exactly right for the spell rows they hold.
+        if (!HasColumn("prio_cast_config_parsed", "item_id"))
+        {
+            CharacterDatabase.DirectExecute(
+                "ALTER TABLE `prio_cast_config_parsed` ADD COLUMN `item_id` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `spell_id`");
+            LOG_INFO("server.loading", "PrioCast: added prio_cast_config_parsed.item_id for item rotation rows");
+        }
         auto HasTable = [](char const* table)
         {
             QueryResult result = CharacterDatabase.Query("SHOW TABLES LIKE '" + std::string(table) + "'");
@@ -146,7 +158,7 @@ namespace PrioCast::Server
             && HasTable("prio_cast_config_meta");
         for (char const* column : { "player_guid", "payload", "rotation_name", "updated_at" })
             schemaValid = schemaValid && HasColumn("prio_cast_config", column);
-        for (char const* column : { "player_guid", "priority", "spell_id", "has_conditions", "no_power_policy", "condition_ast", "targets" })
+        for (char const* column : { "player_guid", "priority", "spell_id", "item_id", "has_conditions", "no_power_policy", "condition_ast", "targets" })
             schemaValid = schemaValid && HasColumn("prio_cast_config_parsed", column);
         for (char const* column : { "meta_key", "meta_value" })
             schemaValid = schemaValid && HasColumn("prio_cast_config_meta", column);
@@ -273,7 +285,7 @@ namespace PrioCast::Server
             } while (result->NextRow());
         }
         if (QueryResult parsedResult = CharacterDatabase.Query(
-            "SELECT `player_guid`, CAST(`priority` AS CHAR), CAST(`spell_id` AS CHAR), "
+            "SELECT `player_guid`, CAST(`priority` AS CHAR), CAST(`spell_id` AS CHAR), CAST(`item_id` AS CHAR), "
             "CAST(`has_conditions` AS CHAR), CAST(`no_power_policy` AS CHAR), `condition_ast`, `targets` "
             "FROM `prio_cast_config_parsed` ORDER BY `player_guid`, `priority`"))
         {
@@ -283,13 +295,18 @@ namespace PrioCast::Server
                 uint64 guid = f[0].Get<uint64>();
                 size_t priority = static_cast<size_t>(ReadDbNumber(f[1]));
                 uint64 spellId = ReadDbNumber(f[2]);
-                uint64 hasConditions = ReadDbNumber(f[3]);
-                uint64 policy = ReadDbNumber(f[4]);
-                if (priority == 0 || priority > MAX_ENTRIES_HARD || spellId == 0 || policy < 1 || policy > 2) continue;
-                Entry entry; entry.spellId = static_cast<uint32_t>(spellId); entry.hasConditions = hasConditions != 0;
+                uint64 itemId = ReadDbNumber(f[3]);
+                uint64 hasConditions = ReadDbNumber(f[4]);
+                uint64 policy = ReadDbNumber(f[5]);
+                // An entry must name a spell or an item; neither means a corrupt row.
+                if (priority == 0 || priority > MAX_ENTRIES_HARD || (spellId == 0 && itemId == 0)
+                    || policy < 1 || policy > 2) continue;
+                Entry entry; entry.spellId = static_cast<uint32_t>(spellId);
+                entry.itemId = static_cast<uint32_t>(itemId); entry.isItem = itemId != 0;
+                entry.hasConditions = hasConditions != 0;
                 entry.hasNoPowerPolicy = policy != 0; entry.noPowerStop = policy == 2;
-                if (!DeserialiseGroups(f[5].Get<std::string>(), entry.groups)
-                    || !DeserialiseTargets(f[6].Get<std::string>(), entry.targets)) continue;
+                if (!DeserialiseGroups(f[6].Get<std::string>(), entry.groups)
+                    || !DeserialiseTargets(f[7].Get<std::string>(), entry.targets)) continue;
                 ParsedPayload& rotation = parsedRowsLoaded[guid];
                 if (rotation.entries.size() < priority) rotation.entries.resize(priority);
                 rotation.entries[priority - 1] = std::move(entry);
@@ -298,8 +315,11 @@ namespace PrioCast::Server
         std::unordered_map<uint64, std::shared_ptr<ParsedPayload const>> parsedLoaded;
         for (auto& item : parsedRowsLoaded)
         {
+            // An entry is valid when it names a spell or an item. Requiring a
+            // spell id would discard every rotation containing an item row.
             bool valid = !item.second.entries.empty();
-            for (Entry const& entry : item.second.entries) if (!entry.spellId) valid = false;
+            for (Entry const& entry : item.second.entries)
+                if (!entry.spellId && !(entry.isItem && entry.itemId)) valid = false;
             if (valid) parsedLoaded[item.first] = std::make_shared<ParsedPayload const>(std::move(item.second));
         }
         std::lock_guard<std::mutex> lock(g_storedConfigMutex);
@@ -324,10 +344,14 @@ namespace PrioCast::Server
         {
             Entry const& entry = parsed.entries[i];
             uint8_t policy = entry.hasNoPowerPolicy ? (entry.noPowerStop ? 2 : 1) : 0;
+            // Item rows have no spell id; their identity lives in item_id, which
+            // the trigger reads back. Dropping it here is what made items vanish
+            // from the parsed table.
             statements.push_back(
-                "INSERT INTO `prio_cast_config_parsed` (`player_guid`, `priority`, `spell_id`, `has_conditions`, `no_power_policy`, `condition_ast`, `targets`) VALUES ("
+                "INSERT INTO `prio_cast_config_parsed` (`player_guid`, `priority`, `spell_id`, `item_id`, `has_conditions`, `no_power_policy`, `condition_ast`, `targets`) VALUES ("
                 + std::to_string(guid) + ", " + std::to_string(i + 1) + ", "
-                + std::to_string(entry.spellId) + ", "
+                + std::to_string(entry.isItem ? 0 : entry.spellId) + ", "
+                + std::to_string(entry.isItem ? entry.itemId : 0) + ", "
                 + (entry.hasConditions ? "1" : "0") + ", " + std::to_string(policy) + ", '"
                 + DbEscape(SerialiseGroups(entry.groups)) + "', '" + DbEscape(SerialiseTargets(entry.targets)) + "')");
         }
