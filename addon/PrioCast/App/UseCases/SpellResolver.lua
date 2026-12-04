@@ -54,6 +54,18 @@ end
 function GetSpellDisplayIcon(spell)
 	return ApplicationPorts.spellbook.displayIcon(spell, savedSpellIds())
 end
+-- The label a row shows. Item rows read "item:<id>" on the wire but must
+-- display the item's name, exactly as a spell row displays its spell name.
+function SpellRowLabel(spell)
+	local text = TrimText(spell or "")
+	local itemId = ParseItemRowToken(text) or ParseItemWireToken(text)
+	if itemId then
+		local _, name = GetSpellDisplayData(ItemRowToken(itemId))
+		if type(name) == "string" and name ~= "" then return name end
+		return "item #" .. tostring(itemId)
+	end
+	return text
+end
 function GetHighestSpellRank(spell) return ApplicationPorts.spellbook.highestRank(spell) end
 function GetSpellCatalogue() return ApplicationPorts.spellbook.catalogue() end
 function SearchSpellCatalogue(query)
@@ -68,6 +80,13 @@ end
 -- Normalise imported spell-ID rows to spell names when the client has name data.
 -- Names resolve to the character's highest learned rank on later syncs; unresolved
 -- IDs remain explicit so unknown spells are still retained locally.
+-- An item row is stored as "item:<id>" and travels as "~i<id>"; both are valid
+-- row names even though the wire form carries characters a spell name cannot.
+function ParseItemWireToken(spell)
+	local id = tostring(spell or ""):match("^~i(%d+)$")
+	return id and tonumber(id) or nil
+end
+
 function ResolveImportedSpellNames(rows)
 	local function spellNameForId(idText)
 		local id = tonumber(idText)
@@ -83,6 +102,9 @@ function ResolveImportedSpellNames(rows)
 	end
 	for _, row in ipairs(type(rows) == "table" and rows or {}) do
 		local token = TrimText(row.spell or "")
+		-- "~i<id>" is the wire form; the editor and saved drafts use "item:<id>".
+		local wireItemId = ParseItemWireToken(token)
+		if wireItemId then row.spell = ItemRowToken(wireItemId) end
 		local idText = token:match("^#?(%d+)$")
 		if idText then row.spell = spellNameForId(idText) or row.spell end
 		-- Aura and spell condition references are saved as readable names too;
@@ -132,6 +154,8 @@ end
 
 function ValidSpellName(spell)
 	spell = TrimText(spell or "")
+	if ParseItemWireToken(spell) then return true end
+	if IsItemRow(spell) then return true end
 	return spell ~= "" and #spell <= 80 and not spell:find('[|%[%]~\r\n]')
 end
 
