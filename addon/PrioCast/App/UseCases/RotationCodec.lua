@@ -96,8 +96,10 @@ function RowReferencesFocus(row)
 	return conditions:find("@focus[%W]") ~= nil or conditions:sub(-6) == "@focus"
 end
 function RotationReferencesFocus(rows)
+	-- Every row counts, disabled ones included: a focus reference is a fact about
+	-- the rotation, and an unlearnt spell disables its row without removing it.
 	for _, row in ipairs(type(rows) == "table" and rows or {}) do
-		if row.enabled ~= false and RowReferencesFocus(row) then return true end
+		if RowReferencesFocus(row) then return true end
 	end
 	return false
 end
