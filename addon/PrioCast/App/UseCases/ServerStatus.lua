@@ -5,7 +5,7 @@ setfenv(1, ns)
 
 local MAX_SERVER_ENTRIES = 32
 local MAX_LOCAL_ROTATION_ROWS = 128
-local APPLICATION_PROTOCOL_VERSION = 2
+local APPLICATION_PROTOCOL_VERSION = 1
 -- Keep this in sync with each server release, including module-only updates
 -- that do not change the wire protocol or addon behaviour.
 local LATEST_SERVER_MODULE_VERSION = "1.0.11"

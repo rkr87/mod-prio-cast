@@ -25,7 +25,7 @@ namespace PrioCast::Server
     // Wire compatibility is exact-match. Increment this whenever addon/server
     // command or response formats change incompatibly. For every addon release
     // that keeps this protocol, update MAX_ADDON_VERSION to advertise the latest.
-    inline constexpr uint32_t PRIOCAST_PROTOCOL_VERSION = 2;
+    inline constexpr uint32_t PRIOCAST_PROTOCOL_VERSION = 1;
     inline constexpr char PRIOCAST_MODULE_VERSION[] = "1.0.11";
     inline constexpr char MAX_ADDON_VERSION[] = "1.0.6";
     inline constexpr uint32_t MAX_ENTRIES_HARD = 32;
