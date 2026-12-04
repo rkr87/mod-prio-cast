@@ -3496,6 +3496,29 @@ do
   __payloadCheck.withCondition = tostring(H.buildPayload("[hp(@self)<30]~i22829", false))
 end
 ''')
+# A saved list stores rows in wire form, so the sync path asks IsSpellKnown about
+# "~i<id>". It must answer for that form or the row is silently dropped from sync.
+lua.execute('''
+__syncCheck = {}
+do
+  local H = PrioCastTestHooks
+  __bagItems[0][6] = 22829
+  H.invalidateItems()
+  __syncCheck.knownWire = H.isItemRowKnown(22829)
+  __syncCheck.knownToken = H.isSpellKnown("~i22829")
+  local rows = { { spell = "item:22829", conditions = "hp(@self)<30", target = "", enabled = true } }
+  local persisted = H.serialiseRows(rows, "skip", false)
+  local syncText, count = H.buildStoredSyncText(persisted, rows)
+  __syncCheck.sync = tostring(syncText)
+  __syncCheck.count = count
+  __bagItems[0][6] = nil
+  H.invalidateItems()
+end
+''')
+check("an owned item row survives into the sync payload",
+      lua.eval('__syncCheck.knownWire == true and __syncCheck.knownToken == true') == True
+      and lua.eval('__syncCheck.sync == "[hp(@self)<30]~i22829" and __syncCheck.count == 1') == True)
+
 check("payload builds from both the draft and the wire item token",
       lua.eval('__payloadCheck.fromDraft == "~i22829" and __payloadCheck.fromWire == "~i22829"') == True
       and lua.eval('__payloadCheck.withCondition == "[hp(@self)<30]~i22829"') == True)

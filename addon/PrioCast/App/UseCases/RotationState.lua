@@ -37,6 +37,8 @@ if testHooks then
 	testHooks.resetRows = function() for i = #rotationRows, 1, -1 do rotationRows[i] = nil end rotationRows[1] = { spell = "", conditions = "", target = "" } end
 	testHooks.validateRotationImport = ValidateRotationImport
 	testHooks.validSpellName = ValidSpellName
+	testHooks.isSpellKnown = IsSpellKnown
+	testHooks.buildStoredSyncText = BuildStoredSyncText
 	testHooks.parseItemWireToken = ParseItemWireToken
 	testHooks.spellRowLabel = SpellRowLabel
 	testHooks.parseRotationText = ParseRotationText
