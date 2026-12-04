@@ -2,6 +2,7 @@
 
 local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
+local UNKNOWN_SPELL_ICON = _G.PrioCastModules and _G.PrioCastModules.UnknownSpellIcon
 setfenv(1, ns)
 
 QUESTION_ICON = "INV_Misc_QuestionMark"

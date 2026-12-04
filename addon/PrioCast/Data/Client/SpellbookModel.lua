@@ -8,6 +8,8 @@ local Spellbook = {}
 -- abilities via GetSpellInfo(name). A separate versioned catalogue owns class,
 -- acquisition source, minimum acquisition level, and icon fallback metadata.
 local UNKNOWN_SPELL_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+-- Published so tooltip and macro code can tell a real icon from the placeholder.
+_G.PrioCastModules.UnknownSpellIcon = UNKNOWN_SPELL_ICON
 local CLASS_SPELL_CATALOGUE = _G.PrioCastModules.ClassSpellCatalogue or {}
 local CLASS_SPELLS_BY_NAME, CLASS_SPELLS_BY_ID = {}, {}
 
@@ -115,8 +117,8 @@ function Spellbook.new(api)
 							local key = name:lower()
 							local previous = self.highestRank[key]
 							if not previous or rank > previous.rank or (rank == previous.rank and id > previous.id) then
-								-- The slot is the index IsPassiveSpell and the profession tab
-								-- lookup need; a spell id is meaningless to either.
+								-- The slot is the index IsPassiveSpell needs; it cannot take
+								-- a spell id on 3.3.5a.
 								self.highestRank[key] = { id = id, rank = rank, name = name, icon = icon, tab = tabName, slot = slot }
 							end
 						else
@@ -273,8 +275,14 @@ function Spellbook.new(api)
 				-- client fork returns another class's DBC icon for the same name.
 				icon = nil
 			else
+				-- Ids and catalogue metadata only. The name always comes from the
+				-- client so it reads in the player's own language; the catalogue's
+				-- name is a last resort for a client that answers nothing.
 				spellId = spellId or classSpell.id
-				spellName = spellName or classSpell.name or spellText
+				if not spellName or spellName == "" then
+					readInfo(classSpell.id or spellText)
+					spellName = spellName or classSpell.name or spellText
+				end
 				rank = rank or (classSpell.rank and ("Rank " .. tostring(classSpell.rank)) or nil)
 				icon = icon or classSpell.icon
 			end

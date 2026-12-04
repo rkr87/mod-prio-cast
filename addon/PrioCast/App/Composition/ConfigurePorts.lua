@@ -4,6 +4,11 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
+local ProfessionSkills = _G.PrioCastModules and _G.PrioCastModules.ProfessionSkills
+local function IsProfessionSkillId(id)
+	return ProfessionSkills ~= nil and ProfessionSkills.isProfessionSkillId(id)
+end
+
 ApplicationPorts.getUnitIdentity = function(token) return WoWUnitAPI.getIdentity(token) end
 ApplicationPorts.unitExists = function(token)
 	local identity = WoWUnitAPI.getIdentity(token)
@@ -51,34 +56,16 @@ ApplicationPorts.spellbook = {
 	scan = function(...) return Spellbook:Scan(...) end,
 	resolve = function(...) return Spellbook:Resolve(...) end,
 	isKnown = function(...) return Spellbook:IsKnown(...) end,
-	-- A spell the player has not learnt has no spellbook slot, so neither API can
-	-- answer for it: it is neither passive nor a profession skill the client
-	-- knows about, and it stays in the picker as an unlearnt option.
+	-- A spell the player has not learnt has no spellbook slot, so neither client
+	-- API can answer for it: it is left in the picker as an unlearnt option.
 	--
-	-- Profession tabs are the only profession signal on 3.3.5a. They sit past the
-	-- class tabs, outside GetNumSpellTabs, and GetProfessions returns their
-	-- indices. A profession skill the player has not learnt (Find Minerals) has
-	-- no tab and so cannot be identified here; it is left in the picker rather
-	-- than guessed at from a localised name.
-	isProfessionSlot = function(slot)
-		if type(slot) ~= "number" then return false end
-		local professions = WoWSpellAPI and WoWSpellAPI.getProfessions
-		local info = WoWSpellAPI and WoWSpellAPI.getProfessionInfo
-		if not professions or not info then return false end
-		local ok, prof1, prof2, archaeology, fishing, cooking = pcall(professions)
-		if not ok then return false end
-		for _, tab in ipairs({ prof1, prof2, archaeology, fishing, cooking }) do
-			if type(tab) == "number" then
-				-- GetProfessionInfo -> name, icon, skillLevel, maxSkillLevel,
-				-- numAbilities, spellOffset, skillLine, ...
-				local infoOk, _, _, _, _, numAbilities, spellOffset = pcall(info, tab)
-				if infoOk and type(spellOffset) == "number" and type(numAbilities) == "number"
-					and slot > spellOffset and slot <= spellOffset + numAbilities then
-					return true
-				end
-			end
-		end
-		return false
+	-- Professions cannot be told apart from class spells by tab or by slot: on
+	-- 3.3.5a the profession *skills* live on the General tab beside real spells, so
+	-- only the spell's identity separates them, and that identity is its id. Names
+	-- are localised and some are not even the profession's name ("Herb Gathering"
+	-- for Herbalism), so they are never matched on.
+	isProfessionSpell = function(id)
+		return IsProfessionSkillId(id)
 	end,
 	-- The spellbook slot for a name, or nil when this character has not learnt it.
 	slotOf = function(name)

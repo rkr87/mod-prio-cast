@@ -30,7 +30,9 @@ function CreatePickerEntryTooltipAction(entry)
 	return function(button)
 		if not GameTooltip or type(entry) ~= "table" then return end
 		if entry.itemId then return ShowSpellButtonTooltip(button, ItemRowToken(entry.itemId)) end
-		local spellRef = entry.name
+		-- Ask by id: the catalogue's name is display data and may not even match
+		-- the client's text on a localised client.
+		local spellRef = tonumber(entry.id) and ("#" .. tostring(entry.id)) or entry.name
 		if spellRef and TrimText(tostring(spellRef)) ~= "" then ShowSpellButtonTooltip(button, tostring(spellRef)) end
 	end
 end
@@ -58,14 +60,19 @@ end
 
 -- A spell is offered only when a cast could actually be attempted. Three things
 -- disqualify it:
---   * professions (Cooking, Blacksmithing) - their spells live on profession tabs
+--   * profession skills (Cooking, Blacksmithing) - teaching a trade is not a cast
 --   * passives (Dual Wield, Dodge, Block) - no cast to make
 --   * the server's trigger spell, which is the macro the addon drives
 --
--- Both client answers are keyed by *spellbook slot*, not spell id: IsPassiveSpell
--- takes a slot and GetProfessions returns profession tab indices. A spell with no
--- slot is one this character has not learnt, so the client cannot answer for it;
--- the class catalogue marks the passives among those explicitly.
+-- The passive answer is keyed by *spellbook slot*: IsPassiveSpell takes a slot on
+-- 3.3.5a, never a spell id. A spell with no slot is one this character has not
+-- learnt, so the client cannot answer for it - there the class catalogue marks the
+-- known passives explicitly.
+--
+-- Professions cannot be answered by slot or tab at all: on 3.3.5a the profession
+-- skills sit on the General tab next to ordinary spells. They are recognised by
+-- spell id instead, from the static skill list, which covers every rank. Ids are
+-- used rather than names because names are localised.
 local function SlotOf(spell)
 	local slot = tonumber(spell.slot)
 	if slot then return slot end
@@ -74,10 +81,9 @@ local function SlotOf(spell)
 end
 
 local function IsProfessionSpell(spell)
-	local port = ApplicationPorts.spellbook.isProfessionSlot
+	local port = ApplicationPorts.spellbook.isProfessionSpell
 	if not port then return false end
-	local slot = SlotOf(spell)
-	return slot ~= nil and port(slot) or false
+	return port(spell.id) == true
 end
 
 local function IsTriggerSpell(spell)
