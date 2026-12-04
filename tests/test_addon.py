@@ -2822,11 +2822,11 @@ lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r disabled-condi
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r disabled-targets: none")')
 test_hooks.selectTab("Lists")
 missing_focus_card = next(card for card in test_hooks.listRows.values() if card["_pcListName"] == "Missing_Focus")
-# Precedence: red (invalid condition) > purple (missing focus) > orange (unlearnt
-# spell, missing item, server rule). A missing focus breaks the row; orange only
-# annotates it, so purple wins when both apply.
-check("missing focus keeps a list border purple even when a server rule is also reported",
-      abs(missing_focus_card["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01)
+# Border precedence: red (invalid condition) > orange (unlearnt spell, missing
+# item, server rule) > purple (missing focus).
+check("a server rule keeps a list border orange even when focus is also missing",
+      abs(missing_focus_card["_backdropBorderColor"][1] - private_namespace["THEME"]["warningOrange"][1]) < 0.01
+      and abs(missing_focus_card["_backdropBorderColor"][2] - private_namespace["THEME"]["warningOrange"][2]) < 0.01)
 missing_focus_card["_pcHover"]._scripts.OnEnter(missing_focus_card["_pcHover"])
 missing_focus_tooltip = " ".join(str(x) for x in lua.globals().GameTooltip.lines.values())
 purple_focus_markup = private_namespace["ThemeColourMarkup"]("focusPurple", "@focus")
@@ -2840,8 +2840,9 @@ check("server-orange list tooltip still gives allowed @focus purple text and foc
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r disabled-targets: unitguid")')
 test_hooks.selectTab("Lists")
 missing_focus_card = next(card for card in test_hooks.listRows.values() if card["_pcListName"] == "Missing_Focus")
-check("a missing focus outranks a server-disabled @spec warning on the list border",
-      abs(missing_focus_card["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01)
+check("a server-disabled @spec warning outranks a missing focus on the list border",
+      abs(missing_focus_card["_backdropBorderColor"][1] - private_namespace["THEME"]["warningOrange"][1]) < 0.01
+      and abs(missing_focus_card["_backdropBorderColor"][2] - private_namespace["THEME"]["warningOrange"][2]) < 0.01)
 missing_focus_card["_pcHover"]._scripts.OnEnter(missing_focus_card["_pcHover"])
 server_focus_tooltip = " ".join(str(x) for x in lua.globals().GameTooltip.lines.values())
 check("server-disabled @focus is red in list details instead of receiving the missing-focus purple",
@@ -2863,14 +2864,36 @@ check("an unlearnt row still shows the purple missing-focus border on its target
 check("an unlearnt row still marks its spell selector orange",
       abs(unlearnt_focus_row["_pcSpellButton"]["_backdropBorderColor"][1] - private_namespace["THEME"]["warningOrange"][1]) < 0.01)
 # Hovering a row must restore the same precedence the border setters use, or
-# mouse-out replaces a purple missing-focus border with the orange warning.
+# mouse-out replaces an orange warning border with the purple one.
 # Both flags are set on one frame here so the restore order is what decides it.
 hover_frame = test_hooks.getRowFrames()[1]["_pcCondition"]
 private_namespace["SetInvalidConditionBorder"](hover_frame, False)
 private_namespace["SetFocusWarningBorder"](hover_frame, True)
 private_namespace["SetServerRuleWarningBorder"](hover_frame, True)
-check("purple outranks orange on a frame carrying both warnings",
-      abs(hover_frame["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01)
+# The user's tsasd case: a list holding an unlearnt spell, a missing item and a
+# @focus reference must take the orange border, not the purple one.
+lua.globals().__refsFocus = private_namespace["RotationReferencesFocus"]
+lua.execute('''
+__tsasd = {}
+do
+  H = PrioCastTestHooks
+  H.scanSpellbook()
+  local rows = {
+    { spell = "item:999999", conditions = "", target = "", enabled = true },
+    { spell = "#23881", conditions = "aura(@focus)", target = "focus", enabled = true },
+  }
+  local H2 = PrioCastTestHooks
+  __tsasd.refsFocus = _G.__refsFocus(rows)
+  __tsasd.unlearnt = H2.analyseUnlearntRows(rows)
+  __tsasd.missingItems = H2.analyseMissingItemRows(rows).any
+end
+''')
+check("a list with an unlearnt spell and a @focus row needs the orange border",
+      lua.eval("__tsasd.refsFocus") == True and lua.eval("__tsasd.unlearnt") == True
+      and lua.eval("__tsasd.missingItems") == True)
+check("orange outranks purple on a frame carrying both warnings",
+      abs(hover_frame["_backdropBorderColor"][1] - private_namespace["THEME"]["warningOrange"][1]) < 0.01
+      and abs(hover_frame["_backdropBorderColor"][2] - private_namespace["THEME"]["warningOrange"][2]) < 0.01)
 hover_spell = test_hooks.getRowFrames()[1]["_pcSpellButton"]
 hover_spell._scripts.OnEnter(hover_spell)
 hover_spell._scripts.OnLeave(hover_spell)
@@ -2879,9 +2902,12 @@ check("leaving a warned spell button restores its recorded warning border",
       or abs(hover_spell["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01)
 test_hooks.loadRotation("", lua.globals().__focusRowSet)
 current_focus_row = test_hooks.getRowFrames()[1]
-check("focus target and condition boxes stay purple while the enable control stays orange",
+# The focus-only target reads purple; the condition also carries the server rule,
+# and orange outranks purple, so it reads orange.
+check("a focus target stays purple while a server-ruled condition reads orange",
       abs(current_focus_row["_pcTargetButton"]["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01
-      and abs(current_focus_row["_pcCondition"]["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01
+      and abs(current_focus_row["_pcCondition"]["_backdropBorderColor"][1] - private_namespace["THEME"]["warningOrange"][1]) < 0.01
+      and abs(current_focus_row["_pcCondition"]["_backdropBorderColor"][2] - private_namespace["THEME"]["warningOrange"][2]) < 0.01
       and current_focus_row["_pcEnabledButton"]["_pcTooltipTitle"] == private_namespace["L"]["UI_ROW_DISABLED_BY_SERVER"])
 current_focus_row["_pcCondition"]._scripts.OnEnter(current_focus_row["_pcCondition"])
 condition_focus_tooltip = " ".join(str(x) for x in lua.globals().GameTooltip.lines.values())
