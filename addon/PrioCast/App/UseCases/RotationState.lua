@@ -42,6 +42,11 @@ if testHooks then
 	-- Resolved lazily: ServerRuleWarnings loads after this file.
 	testHooks.analyseMissingItemRows = function(rows) return AnalyseMissingItemRows(rows) end
 	testHooks.analyseUnlearntRows = function(rows) return AnalyseUnlearntRows(rows) end
+	testHooks.serverRuleWarningForRow = function(row) return GetServerDisabledRuleWarning(row) end
+	testHooks.initialiseRows = function(rows) return InitialiseRotationRows(rows) end
+	-- Also resolved lazily: ServerRuleWarnings loads after this file, so reading
+	-- the function now would capture nil.
+	testHooks.conditionReferencesFocus = function(text) return ConditionReferencesFocus(text) end
 	testHooks.buildStoredSyncText = BuildStoredSyncText
 	testHooks.setRotationRowSpell = function(name, index) return SetRotationRowSpell(name, index) end
 	testHooks.refreshAvailability = function() return RefreshRotationAvailabilityState() end

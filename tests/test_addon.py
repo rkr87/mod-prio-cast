@@ -315,16 +315,19 @@ local BOOK = {
     [10] = { link = "|cff71d5ff|Hspell:20569|h[Cleave]|h|r",       id = 20569 }, -- Cleave
     [11] = { link = "|cff71d5ff|Hspell:11567|h[Heroic Strike]|h|r", id = 11567 }, -- Heroic Strike
     [12] = { link = "|cff71d5ff|Hspell:5530|h[Heroic Throw]|h|r",  id = 5530 },  -- decoy, unused
-    -- Profession skills sit in the player's own spellbook on 3.3.5a.
-    [13] = { link = "|cff71d5ff|Hspell:18260|h[Cooking]|h|r",       id = 18260 },
-    [14] = { link = "|cff71d5ff|Hspell:18248|h[Fishing]|h|r",       id = 18248 },
-    [15] = { link = "|cff71d5ff|Hspell:2580|h[Find Minerals]|h|r",  id = 2580 },
-    -- Passives the client reports as learned.
-    [16] = { link = "|cff71d5ff|Hspell:674|h[Dual Wield]|h|r",      id = 674 },
-    [17] = { link = "|cff71d5ff|Hspell:81|h[Dodge]|h|r",            id = 81 },
-    -- The server's own trigger spell appears in some spellbooks; it must never
-    -- become a rotation row.
-    [18] = { link = "|cff71d5ff|Hspell:47322|h[Dragonblight Test Spell 02]|h|r", id = 47322 },
+    -- Passives the client reports as learned, in the class tab.
+    [13] = { link = "|cff71d5ff|Hspell:674|h[Dual Wield]|h|r",     id = 674 },
+    [14] = { link = "|cff71d5ff|Hspell:107|h[Block]|h|r",          id = 107 },
+    [15] = { link = "|cff71d5ff|Hspell:81|h[Dodge]|h|r",           id = 81 },
+    -- Cooking tab (16-18) and Blacksmithing tab (19-20): profession skills in the
+    -- player's own spellbook. These are the rows the user sees and must not be.
+    [16] = { link = "|cff71d5ff|Hspell:18260|h[Cooking]|h|r",       id = 18260 },
+    [17] = { link = "|cff71d5ff|Hspell:18248|h[Fishing]|h|r",       id = 18248 },
+    [18] = { link = "|cff71d5ff|Hspell:2580|h[Find Minerals]|h|r",  id = 2580 },
+    [19] = { link = "|cff71d5ff|Hspell:2018|h[Blacksmithing]|h|r",  id = 2018 },
+    -- The server's own trigger spell sits in a profession tab here: it must never
+    -- become a rotation row wherever it happens to live.
+    [20] = { link = "|cff71d5ff|Hspell:47322|h[Dragonblight Test Spell 02]|h|r", id = 47322 },
 }
 local INFO = {
     [2687] = { "Bloodrage", nil },
@@ -342,13 +345,18 @@ local INFO = {
     [5530]  = { "Heroic Throw", nil },
     [47322] = { "Dragonblight Test Spell 02", nil },
     [77777] = { "Localised Server Trigger", nil },
-    -- profession skills: family name is how the client flags them
-    [18260] = { "Cooking", nil, "Trade Skills" },
-    [18248] = { "Fishing", nil, "Trade Skills" },
-    [2580]  = { "Find Minerals", nil, "Trade Skills" },
+    -- profession skills: identified by their profession tab, not by a family
+    [18260] = { "Cooking", nil },
+    [18248] = { "Fishing", nil },
+    [2580]  = { "Find Minerals", nil },
+    [2018]  = { "Blacksmithing", nil },
     -- passives: no cast to make, so never offerable
     [674]   = { "Dual Wield", nil },
     [81]    = { "Dodge", nil },
+    [107]   = { "Block", nil },
+    -- A class spell this character has not learnt. The client knows its name and
+    -- rank but returns no icon, which is the case the tooltip has to cover.
+    [23881] = { "Bloodthirst", nil, unlearnt = true },
     ["Future Rank Spell"] = { "Future Rank Spell", "Rank 1" }, -- client data exists, not learned/in BOOK
 }
 local NONBOOK_LINKS = { ["Future Rank Spell"] = "|cff71d5ff|Hspell:999001|h[Future Rank Spell]|h|r" }
@@ -360,27 +368,101 @@ TRIGGER_SPELL_ID = 47322
 TRIGGER_SPELL_NAME = "Dragonblight Test Spell 02"
 function IsSpellKnown(_) return __triggerSpellKnown end
 function UnitClass(_) return "Warrior", __classToken end
-function GetNumSpellTabs() return 1 end
-function GetSpellTabInfo(_) return "Arms", nil, 0, #BOOK end
+-- The client reports class and profession tabs together, so the scan reaches
+-- profession spells: they are in the catalogue and must be filtered out of the
+-- picker. GetProfessions is what says which of those tabs are professions.
+local CLASS_TAB_SLOTS = 15
+local PROFESSION_TABS = {
+    { tab = 2, name = "Cooking",       offset = 15, count = 3 },
+    { tab = 3, name = "Blacksmithing", offset = 18, count = 2 },
+}
+function GetNumSpellTabs() return 3 end
+function GetSpellTabInfo(tab)
+    if tab == 1 then return "Arms", nil, 0, CLASS_TAB_SLOTS end
+    for _, info in ipairs(PROFESSION_TABS) do
+        if info.tab == tab then return info.name, nil, info.offset, info.count end
+    end
+    return nil
+end
+-- Profession tab indices, in the order the client lists them.
+function GetProfessions() return 2, 3, nil, nil, nil end
+-- GetProfessionInfo -> name, icon, skillLevel, maxSkillLevel, numAbilities,
+-- spellOffset, skillLine, skillModifier, specializationIndex, specializationOffset
+function GetProfessionInfo(tab)
+    for _, info in ipairs(PROFESSION_TABS) do
+        if info.tab == tab then
+            return info.name, nil, 450, 450, info.count, info.offset, 0, 0, 0, 0
+        end
+    end
+    return nil
+end
 -- Canonical implementations, saved so tests that swap in a temporary spellbook
 -- can restore them. Without this a swap leaks into every later test.
 __canonical = {}
+-- The client resolves a *name* to its DBC entry even for a spell this character
+-- has not learnt, which is how an unlearnt row shows a name and rank. Ids and
+-- names are both keys into INFO.
+local function InfoEntry(key)
+    if type(key) == "string" then
+        if INFO[key] then return INFO[key] end
+        for _, e in pairs(INFO) do
+            if type(e) == "table" and type(e[1]) == "string" and e[1]:lower() == key:lower() then return e end
+        end
+        return nil
+    end
+    return INFO[key]
+end
 function GetSpellLink(slot, _)
     if type(slot) == "string" and NONBOOK_LINKS[slot] then return NONBOOK_LINKS[slot], tonumber(NONBOOK_LINKS[slot]:match("spell:(%d+)")) end
     return BOOK[slot].link, BOOK[slot].id
 end
-function GetSpellInfo(id)
-    local e = INFO[id]
+-- 3.3.5a GetSpellInfo returns exactly nine values and no more:
+-- name, rank, icon, powerCost, isFunnel, powerType, castTime, minRange, maxRange.
+-- There is no spell id and no spell family here, and an unlearnt spell has no
+-- icon: the client resolves name and rank from the DBC but never the texture.
+function GetSpellInfo(key)
+    local e = InfoEntry(key)
     if not e then return nil end
-    local icon = "Interface\\Icons\\" .. tostring(id)
-    if e[3] then return e[1], e[2], icon, nil, nil, nil, id, e[3] end
-    return e[1], e[2], icon
+    -- Real icon paths are not derived from the name; the texture lookup below
+    -- is what actually serves them, for learnt and unlearnt spells alike.
+    return e[1], e[2], nil, nil, nil, nil, 0, 0, 0
 end
--- 3.3.5a returns 1/nil, never a boolean.
-__passiveSpells = { [674] = true, [81] = true, [20574] = true }
-function IsPassiveSpell(id)
-    local numeric = tonumber(id)
-    if numeric and __passiveSpells[numeric] then return 1 end
+-- GetSpellTexture answers by id or name and does resolve unlearnt spells: it is
+-- the only way to get an icon for one, because GetSpellInfo returns none.
+-- Real client texture paths are their own names, not spell names: an id answers
+-- with the DBC texture name the client holds for that spell.
+local SPELL_TEXTURES = {
+    [12294] = "Interface\\Icons\\12294",
+    [12295] = "Interface\\Icons\\12295",
+    [20662] = "Interface\\Icons\\20662",
+    [13655] = "Interface\\Icons\\13655",
+    [11605] = "Interface\\Icons\\11605",
+    [11604] = "Interface\\Icons\\11604",
+    [20569] = "Interface\\Icons\\20569",
+    [11567] = "Interface\\Icons\\11567",
+    [23881] = "Interface\\Icons\\Spell_Nature_Bloodlust",
+}
+function GetSpellTexture(key)
+    local e = InfoEntry(key)
+    if not e then return nil end
+    for id, texture in pairs(SPELL_TEXTURES) do
+        if INFO[id] == e then return texture end
+    end
+    return "Interface\\Icons\\" .. tostring(e[1]):gsub("[^%w]", "")
+end
+
+-- 3.3.5a IsPassiveSpell takes a *spellbook slot index* and returns 1 or nil.
+-- Keyed by slot here for that reason: keying it by spell id is what let the
+-- real bug through, because a slot lookup by id silently returns the wrong
+-- spell's flag rather than failing.
+__passiveSlots = {
+    [13] = true, -- Dual Wield
+    [14] = true, -- Block
+    [15] = true, -- Dodge
+}
+function IsPassiveSpell(slot, _)
+    local numeric = tonumber(slot)
+    if numeric and __passiveSlots[numeric] then return 1 end
     return nil
 end
 
@@ -740,7 +822,10 @@ spell_result = private_namespace["WoWSpellAPI"]["getSpellInfo"](12294)
 spell_link_result = private_namespace["WoWSpellAPI"]["getSpellLink"](1, "spell")
 check("WoW spellbook adapter maps positional API returns to named Data models",
       spell_tab["name"] == "Arms" and spell_tab["offset"] == 0 and spell_tab["count"] > 0
-      and spell_result["name"] == "Mortal Strike" and spell_result["icon"] is not None
+      and spell_result["name"] == "Mortal Strike" and spell_result["rank"] == "Rank 6"
+      # 3.3.5a GetSpellInfo has no icon, no spell id and no spell family: the
+      # model must not invent them from positions the client never fills.
+      and spell_result["icon"] is None and spell_result["id"] is None
       and spell_link_result["id"] == 13655 and "spell:13655" in spell_link_result["link"])
 lua.execute('''
 __savedModelTestGetMacroInfo = GetMacroInfo
@@ -1943,11 +2028,13 @@ check("typed arbitrary spell names are retained and forced disabled until learne
       and lua.eval('PrioCastCharacterDB.draftRows[2].enabled') == False
       and "Future Rank Spell" in lua.eval('PrioCastCharacterDB.criteriaText'))
 spell_button2 = lua.globals().__namedFrames["PrioCastSpellButton2"]
-check("entered unlearned spell resolves its icon from client spell data", spell_button2["_pcIcon"]["_texture"] == "Interface\\Icons\\Future Rank Spell")
+# The client returns no icon from GetSpellInfo for an unlearnt spell; the texture
+# lookup is what answers, so that is the path an unlearnt row must show.
+check("entered unlearned spell resolves its icon from the client texture lookup", spell_button2["_pcIcon"]["_texture"] == "Interface\\Icons\\FutureRankSpell")
 check("rotation rows and saved-list tooltips share one spell-icon resolution method",
       "SpellDisplayIcon(rowData.spell)" in (addon_root / "App/Presentation/Views/RotationPage.lua").read_text(encoding="utf-8")
       and "local iconPath = SpellDisplayIcon(spell)" in (addon_root / "App/Presentation/Actions/TooltipActions.lua").read_text(encoding="utf-8")
-      and private_namespace["SpellDisplayIcon"]("Future Rank Spell") == "Interface\\Icons\\Future Rank Spell")
+      and private_namespace["SpellDisplayIcon"]("Future Rank Spell") == "Interface\\Icons\\FutureRankSpell")
 lua.execute('PrioCastTestHooks.editRotationRows(function(rows) rows[2].spell="Bladestorm"; rows[2].enabled=false end)')
 spell_button2 = lua.globals().__namedFrames["PrioCastSpellButton2"]
 check("unlearned Warrior Bladestorm uses its class-eligible WotLK icon instead of question mark",
@@ -2757,6 +2844,34 @@ check("server-disabled @focus is red in list details instead of receiving the mi
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r disabled-targets: none")')
 lua.execute('__focusRowSet = {{spell="Mortal Strike", conditions="combat,distance(@focus,@self)<10", target="focus", enabled=true}}')
 test_hooks.loadRotation("", lua.globals().__focusRowSet)
+# The reported case: an unlearnt spell must not swallow the other warnings on the
+# row. Purple (missing focus) outranks orange (unlearnt), and each input keeps
+# its own independent state.
+lua.execute('__unlearntFocusRows = {{spell="Future Rank Spell", conditions="distance(@focus,@self)<10", target="focus", enabled=true}}')
+test_hooks.loadRotation("", lua.globals().__unlearntFocusRows)
+unlearnt_focus_row = test_hooks.getRowFrames()[1]
+check("an unlearnt row still shows the purple missing-focus border on its condition",
+      abs(unlearnt_focus_row["_pcCondition"]["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01)
+check("an unlearnt row still shows the purple missing-focus border on its target picker",
+      abs(unlearnt_focus_row["_pcTargetButton"]["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01)
+check("an unlearnt row still marks its spell selector orange",
+      abs(unlearnt_focus_row["_pcSpellButton"]["_backdropBorderColor"][1] - private_namespace["THEME"]["warningOrange"][1]) < 0.01)
+# Hovering a row must restore the same precedence the border setters use, or
+# mouse-out replaces a purple missing-focus border with the orange warning.
+# Both flags are set on one frame here so the restore order is what decides it.
+hover_frame = test_hooks.getRowFrames()[1]["_pcCondition"]
+private_namespace["SetInvalidConditionBorder"](hover_frame, False)
+private_namespace["SetFocusWarningBorder"](hover_frame, True)
+private_namespace["SetServerRuleWarningBorder"](hover_frame, True)
+check("purple outranks orange on a frame carrying both warnings",
+      abs(hover_frame["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01)
+hover_spell = test_hooks.getRowFrames()[1]["_pcSpellButton"]
+hover_spell._scripts.OnEnter(hover_spell)
+hover_spell._scripts.OnLeave(hover_spell)
+check("leaving a warned spell button restores its recorded warning border",
+      abs(hover_spell["_backdropBorderColor"][1] - private_namespace["THEME"]["warningOrange"][1]) < 0.01
+      or abs(hover_spell["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01)
+test_hooks.loadRotation("", lua.globals().__focusRowSet)
 current_focus_row = test_hooks.getRowFrames()[1]
 check("focus target and condition boxes stay purple while the enable control stays orange",
       abs(current_focus_row["_pcTargetButton"]["_backdropBorderColor"][1] - private_namespace["THEME"]["focusPurple"][1]) < 0.01
@@ -2840,7 +2955,7 @@ test_hooks.selectTab("Lists")
 unlearned_icon_card = next(card for card in test_hooks.listRows.values() if card["_pcListName"] == "Unlearned_Icon_Test")
 unlearned_icon_card["_pcHover"]._scripts.OnEnter(unlearned_icon_card["_pcHover"])
 unlearned_list_tooltip = " ".join(str(x) for x in lua.globals().GameTooltip.lines.values())
-check("saved-list hover tooltip resolves client icons for unlearned spells", "Future Rank Spell:16:16" in unlearned_list_tooltip
+check("saved-list hover tooltip resolves client icons for unlearned spells", "FutureRankSpell:16:16" in unlearned_list_tooltip
       and "INV_Misc_QuestionMark" not in unlearned_list_tooltip)
 lua.globals().GameTooltip.Hide(lua.globals().GameTooltip)
 showtooltip_delete = showtooltip_card["_pcDeleteButton"]
@@ -3713,6 +3828,12 @@ end
 ''')
 check("profession skills stay out of the picker",
       lua.eval('__leak.cooking == false and __leak.fishing == false and __leak.findMinerals == false') == True)
+# Class spells the character has not learnt have no spellbook slot, so the client
+# cannot say whether they are passive. The catalogue marks them instead.
+check("catalogue-only passives stay out of the picker",
+      lua.eval('(function() for _, e in ipairs(PrioCastTestHooks.spellPickerResults("")) do '
+               'if e.name == "Parry" or e.name == "Shield Block" or e.name == "Stance Mastery" then return false end end '
+               'return true end)()') == True)
 check("passive abilities stay out of the picker",
       lua.eval('__leak.dualWield == false and __leak.dodge == false') == True)
 check("the server trigger spell is never offered as a rotation row",
@@ -3743,8 +3864,10 @@ do
   GameTooltip.Show = function() end
   GameTooltip.ClearLines = function() end
   GameTooltip.SetOwner = function() end
-  -- Bloodthirst is a class spell with a catalogue icon but is not in the book.
-  H.showSpellButtonTooltip({}, "#23881")
+  -- Bloodthirst is a class spell this character has not learnt. The client
+  -- returns its name and rank but no icon, so nothing but the texture lookup
+  -- can supply one: this is the exact case that shipped without an icon.
+  H.showSpellButtonTooltip({}, "Bloodthirst")
   __iconCheck.title = tostring(title)
 end
 ''')
@@ -3768,6 +3891,30 @@ check("a list holding an unlearnt spell gets the orange card border",
       lua.eval('PrioCastTestHooks.analyseUnlearntRows({ { spell = "#23881", enabled = true } }) == true') == True)
 check("a list holding an unlearnt spell explains itself in its tooltip",
       lua.eval('(function() for _, l in ipairs(__listTooltipLines) do if l:find("not learnt") then return true end end return false end)()') == True)
+check("GetSpellInfo returns no icon for an unlearnt spell",
+      lua.eval('select(3, GetSpellInfo("Bloodthirst")) == nil') == True)
+check("the texture lookup does answer for an unlearnt spell",
+      lua.eval('type(GetSpellTexture("Bloodthirst")) == "string"') == True)
+# Warnings are independent: an unlearnt spell must not hide a missing focus.
+lua.execute("""
+__indep = {}
+do
+  local H = PrioCastTestHooks
+  H.scanSpellbook()
+  local init = H.initialiseRows({ { spell = "Bloodthirst", conditions = "distance(@focus,@self)<10", target = "focus", enabled = true } })
+  local row = init[1]
+  __indep.rowEnabled = row.enabled
+  __indep.rowForced = row.forcedDisabled
+  __indep.focusRef = H.conditionReferencesFocus("distance(@focus,@self)<10")
+  local warning = H.serverRuleWarningForRow(row)
+  __indep.warningAny = warning and warning.any or false
+  __indep.warningFocusDisabled = warning and warning.focusDisabled or false
+end
+""")
+check("an unlearnt spell force-disables its row without removing it",
+      lua.eval('__indep.rowEnabled == false and __indep.rowForced == true') == True)
+check("a @focus condition on an unlearnt row still reports its focus reference",
+      lua.eval('__indep.focusRef == true') == True)
 check("an unlearnt spell's tooltip carries an icon",
       lua.eval('type(__iconCheck.title) == "string" and __iconCheck.title:find("|T") ~= nil') == True)
 
