@@ -51,8 +51,9 @@ function ParseEntry(line, resolveClientUnits)
 	end
 
 	-- Item rows carry the item id, not an on-use spell id: the server must be
-	-- able to verify possession before using the trinket.
-	local itemId = ParseItemRowToken(spellName)
+	-- able to verify possession before using the trinket. Accept both forms,
+	-- because validation runs against serialised rows, which are already "~i".
+	local itemId = ParseItemRowToken(spellName) or ParseItemWireToken(spellName)
 	if itemId then return conds .. "~i" .. itemId end
 
 	local id = ResolveSpell(spellName)
