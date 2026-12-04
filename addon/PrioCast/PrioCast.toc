@@ -2,7 +2,7 @@
 ## Title: PrioCast
 ## Notes: Priority conditional casting — saves your rotation criteria to the PrioCast server module; the addon creates the character-level PrioCast trigger macro. Server must run mod-prio-cast.
 ## Author: rkr87
-## Version: 1.1.0
+## Version: 1.0.6
 ## SavedVariables: PrioCastDB
 ## SavedVariablesPerCharacter: PrioCastCharacterDB
 

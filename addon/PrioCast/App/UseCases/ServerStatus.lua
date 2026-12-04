@@ -12,7 +12,7 @@ local APPLICATION_PROTOCOL_VERSION = 2
 -- that do not change the wire protocol or addon behaviour.
 -- Must match PRIOCAST_MODULE_VERSION in the server header; the footer compares
 -- the running module against this to decide whether to show an update notice.
-local LATEST_SERVER_MODULE_VERSION = "1.1.0"
+local LATEST_SERVER_MODULE_VERSION = "1.0.11"
 local status = {}
 
 local function copySet(source)
