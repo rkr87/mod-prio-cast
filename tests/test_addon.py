@@ -3557,6 +3557,63 @@ end
 check("a missing item row is not disabled by the availability refresh",
       lua.eval('__kept.changed == false') == True
       and lua.eval('__kept.enabledOnly == "[hp(@self)<30]~i22829" or __kept.enabledOnly == "~i22829"') == True)
+# Tooltips: an item row must render the item's own tooltip, a spell row the
+# spell's, and an unlearnt spell must read red while a missing item reads orange.
+lua.execute('''
+__tips = {}
+do
+  local H = PrioCastTestHooks
+  H.scanSpellbook()
+  __bagItems[0][6] = 22829
+  H.invalidateItems()
+  local calls
+  local function stubTooltip()
+    calls = {}
+    GameTooltip.SetItemByID = function(self, id) calls.item = id end
+    GameTooltip.SetSpellByID = function(self, id) calls.spell = id end
+    GameTooltip.SetHyperlink = function(self, l) calls.link = l end
+    GameTooltip.SetText = function(self, t) calls.text = t end
+    GameTooltip.AddLine = function(self, t, r, g, b) calls.line, calls.r, calls.g, calls.b = t, r, g, b end
+    GameTooltip.Show = function() end
+    GameTooltip.ClearLines = function() end
+    GameTooltip.SetOwner = function() end
+  end
+  local btn = {}
+  stubTooltip()
+  H.showSpellButtonTooltip(btn, "~i22829")
+  __tips.itemTooltipId = calls.item
+  stubTooltip()
+  H.showSpellButtonTooltip(btn, "Mortal Strike")
+  __tips.spellTooltipNotItem = calls.item
+  -- picker: items and spells both show a tooltip in the selection pane
+  stubTooltip()
+  H.pickerTooltipAction({ itemId = 22829, name = "Super Healing Potion" })(btn)
+  __tips.pickerItemId = calls.item
+  stubTooltip()
+  H.pickerTooltipAction({ name = "Mortal Strike", kind = "spell" })(btn)
+  __tips.pickerSpellShown = calls.link ~= nil or calls.spell ~= nil
+  -- an unlearnt spell reads red, matching the lists tooltip text colour
+  stubTooltip()
+  H.showSpellButtonTooltip(btn, "#9999")
+  local err, orange = H.themeColour("error"), H.themeColour("warningOrange")
+  __tips.unlearntIsRed = calls.r == err[1] and calls.g == err[2]
+  -- a missing item stays orange, because the row still works
+  __bagItems[0][6] = nil
+  H.invalidateItems()
+  stubTooltip()
+  H.showSpellButtonTooltip(btn, "~i22829")
+  __tips.missingItemIsOrange = calls.r == orange[1]
+  __bagItems[0][6] = 22829
+  H.invalidateItems()
+end
+''')
+check("an item row shows the item tooltip, not a spell tooltip",
+      lua.eval('__tips.itemTooltipId == 22829 and __tips.spellTooltipNotItem == nil') == True)
+check("the picker shows tooltips for items and spells",
+      lua.eval('__tips.pickerItemId == 22829 and __tips.pickerSpellShown == true') == True)
+check("an unlearnt spell reads red and a missing item reads orange",
+      lua.eval('__tips.unlearntIsRed == true and __tips.missingItemIsOrange == true') == True)
+
 check("importing a list keeps a missing item row enabled",
       lua.eval('__kept.importEnabled == true and __kept.importForced == false') == True)
 
