@@ -194,7 +194,10 @@ namespace PrioCast::Server
     {
         if (!player || !itemId)
             return false;
-        return player->IsEquippedItem(itemId);
+        // Player exposes no IsEquippedItem in 3.3.5; GetItemByEntry searches
+        // inventory, bags and equipment slots, so the slot decides.
+        Item* item = player->GetItemByEntry(itemId);
+        return item && item->IsEquipped();
     }
 
     uint32 ItemIdForName(std::string const& name)
@@ -208,35 +211,78 @@ namespace PrioCast::Server
         }
         if (key.empty())
             return 0;
-        // Item names are only known to the server when the world database is
-        // available; without it the named form cannot resolve and the condition
-        // stays false rather than matching the wrong item.
+        // ObjectMgr has no item-name lookup, so match against the template store.
+        // Names are only known when the world database is loaded; without it the
+        // named form cannot resolve and stays false rather than matching wrongly.
         if (!sObjectMgr)
             return 0;
-        ItemTemplate const* proto = sObjectMgr->GetItemTemplateByName(key);
-        return proto ? proto->ItemId : 0;
+        ItemTemplateContainer const* store = sObjectMgr->GetItemTemplateStore();
+        if (!store)
+            return 0;
+        for (auto const& entry : *store)
+        {
+            std::string normalised;
+            normalised.reserve(entry.second.Name.size());
+            for (char c : entry.second.Name)
+            {
+                if (c == ' ' || c == '\t') continue;
+                normalised.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+            }
+            if (normalised == key)
+                return entry.second.ItemId;
+        }
+        return 0;
     }
 
     bool IsItemUsableBy(Player* player, uint32 itemId)
     {
         if (!player || !itemId)
             return false;
-        // Equipped items are used from their slot; anything else must be in a
-        // bag. Both are checked before the use is attempted so a foreign item id
-        // can never reach the core's item-use path.
-        if (player->IsEquippedItem(itemId))
-            return true;
+        // GetItemCount already spans equipment, inventory and bag slots, so one
+        // check covers worn and carried copies alike. It runs before every use
+        // attempt so a foreign item id can never reach the core's item-use path.
         return player->GetItemCount(itemId) > 0;
+    }
+
+    uint32 ItemOnUseSpell(Player* player, uint32 itemId)
+    {
+        if (!player || !itemId)
+            return 0;
+        Item* item = player->GetItemByEntry(itemId);
+        if (!item)
+            return 0;
+        ItemTemplate const* proto = item->GetTemplate();
+        if (!proto)
+            return 0;
+        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+            if (proto->Spells[i].SpellId && proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)
+                return uint32(proto->Spells[i].SpellId);
+        return 0;
     }
 
     UseItemResult UseOwnedItem(Player* player, uint32 itemId, Unit* target)
     {
         if (!IsItemUsableBy(player, itemId))
             return UseItemResult::NotOwned;
-        bool used = player->IsEquippedItem(itemId)
-            ? player->UseEquippedItem(itemId, target, false)
-            : player->UseBagItem(itemId, target);
-        return used ? UseItemResult::Ok : UseItemResult::UseFailed;
+        Item* item = player->GetItemByEntry(itemId);
+        if (!item)
+            return UseItemResult::NotOwned;
+        // Only items with an on-use spell are worth retrying later in the
+        // rotation; anything else has no action to perform.
+        if (!ItemOnUseSpell(player, itemId))
+            return UseItemResult::UseFailed;
+        // CanUseItem succeeds with EQUIP_ERR_OK, which is zero: compare the
+        // result rather than negating it.
+        if (player->CanUseItem(item) != EQUIP_ERR_OK)
+            return UseItemResult::UseFailed;
+        // Hand the item to the core's own use path: it walks the template's
+        // ON_USE spells, applies the item cooldown and charges, and re-checks
+        // possession and usability against the item itself.
+        SpellCastTargets targets;
+        if (target)
+            targets.SetUnitTarget(target);
+        player->CastItemUseSpell(item, targets, 0, 0);
+        return UseItemResult::Ok;
     }
 
     char const* UseItemResultName(UseItemResult result)

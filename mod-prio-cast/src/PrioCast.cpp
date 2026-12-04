@@ -631,11 +631,9 @@ namespace PrioCast::Server
             if (IsUInt(a, id))
                 return id && IsEquippedItem(player, id);
             // Named form resolves only if the server knows the item template.
-            if (ItemIdForName)
-            {
-                uint32 named = ItemIdForName(a);
-                if (named) return IsEquippedItem(player, named);
-            }
+            // ItemIdForName returns 0 when nothing matches, so it needs no guard.
+            if (uint32 named = ItemIdForName(a))
+                return IsEquippedItem(player, named);
             return false;
         }
         if (f == "item")
@@ -1200,6 +1198,21 @@ static bool EvaluatePayload(Player* player, uint64 guid)
                 if (!IsItemUsableBy(player, e.itemId))
                 {
                     CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item not equipped or not in bags, skipped");
+                    continue;
+                }
+                // An item on cooldown is not a failure of the rotation: report
+                // it and fall through so a later row can act instead.
+                uint32 onUse = ItemOnUseSpell(player, e.itemId);
+                if (!onUse)
+                {
+                    CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item has no on-use effect, skipped");
+                    continue;
+                }
+                // HasCooldown also accepts a raw spell id, so the gate still
+                // applies when the spell row is not loaded in the spell manager.
+                if (player->GetSpellHistory()->HasCooldown(onUse, e.itemId))
+                {
+                    CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item on cooldown, skipped");
                     continue;
                 }
                 CastMsg(ctx, "PASS -> using item #" + std::to_string(e.itemId));

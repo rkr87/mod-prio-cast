@@ -84,11 +84,16 @@ namespace PrioCast::Server
     bool TargetFullyImmune(Player* player, Unit* castTarget, SpellInfo const* spellInfo);
     bool IsCastable(Player* player, Unit* castTarget, uint32_t spellId);
     // Equipment / item probes used by the isequipped condition and item rows.
+    // A worn copy of the item, as opposed to one sitting in a bag. Resolved
+    // through GetItemByEntry, since Player has no public IsEquippedItem.
     bool IsEquippedItem(Player* player, uint32_t itemId);
     uint32_t ItemIdForName(std::string const& name);
     // Item rows: possession gate plus the actual use attempt.
     enum class UseItemResult { Ok, NotOwned, UseFailed };
     bool IsItemUsableBy(Player* player, uint32_t itemId);
+    // The item's first on-use spell, or 0 when it has none. Lets the caller
+    // check cooldowns and report a reason before the core takes over.
+    uint32_t ItemOnUseSpell(Player* player, uint32_t itemId);
     UseItemResult UseOwnedItem(Player* player, uint32_t itemId, Unit* target);
     char const* UseItemResultName(UseItemResult result);
     char const* CastResultName(SpellCastResult result);
