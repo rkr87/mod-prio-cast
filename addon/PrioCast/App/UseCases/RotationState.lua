@@ -28,6 +28,7 @@ if testHooks then
 	testHooks.validateCondition = ValidateConditionExpression
 	testHooks.itemRowToken = ItemRowToken
 	testHooks.parseItemRowToken = ParseItemRowToken
+	testHooks.invalidateItems = function() WoWItemAPI.invalidate() end
 	testHooks.itemPickerEquipped = function() return WoWItemAPI.enumerateEquipped() end
 	testHooks.itemPickerBags = function() return WoWItemAPI.enumerateBags() end
 	testHooks.itemPickerCompanions = function() return WoWItemAPI.enumerateCompanions() end

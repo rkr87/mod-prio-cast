@@ -3359,6 +3359,20 @@ check("item picker lists on-use bag items and hides unusable clutter",
       and lua.eval('__bagHasAll[5513] == nil and __bagCount == 2') == True)
 check("a spare copy of a worn item is not offered twice",
       lua.eval('__bagHasAll[6948] == nil') == True)
+# A client whose GetItemSpell reports no usable value must still list items,
+# otherwise the picker looks empty on that build.
+lua.execute('''
+__itemSpellOriginal = GetItemSpell
+function GetItemSpell(_) return nil end
+PrioCastTestHooks.invalidateItems()
+__pickerDegraded = #PrioCastTestHooks.itemPickerEquipped()
+__pickerDegradedBags = #PrioCastTestHooks.itemPickerBags()
+GetItemSpell = __itemSpellOriginal
+PrioCastTestHooks.invalidateItems()
+''')
+check("items are still listed when the client cannot report on-use spells",
+      lua.eval('__pickerDegraded >= 1 and __pickerDegradedBags >= 1') == True
+      and lua.eval('#PrioCastTestHooks.itemPickerEquipped() == 2') == True)
 check("companion picker lists only vanity pets and mounts",
       lua.eval('__pickerCompanions[1].kind == "CRITTER" and __pickerCompanions[1].name == "Worg Pup"') == True
       and lua.eval('__pickerCompanions[2].kind == "MOUNT" and __pickerCompanions[2].name == "Swift Zhevra"') == True
