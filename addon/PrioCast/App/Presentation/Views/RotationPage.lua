@@ -187,9 +187,10 @@ function BuildRotationPage(rotationPage)
 			spell:SetScript("OnLeave", function(self)
 				if self.SetBackdropColor then self:SetBackdropColor(THEME.bg2[1], THEME.bg2[2], THEME.bg2[3], THEME.alpha.opaque) end
 				-- Restore in the same precedence the border setters use, or a red
-				-- unlearnt border is replaced by the default one on mouse-out.
-				local border = self._pcInvalidConditionBorder or self._pcWarningBorder
-					or self._pcFocusWarningBorder or THEME.border
+				-- invalid border is replaced on mouse-out. Purple outranks orange: a
+				-- missing focus stops the row working, a warning only annotates it.
+				local border = self._pcInvalidConditionBorder or self._pcFocusWarningBorder
+					or self._pcWarningBorder or THEME.border
 				if self.SetBackdropBorderColor then self:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or THEME.alpha.opaque) end
 				if self._pcHoverOverlay then self._pcHoverOverlay:Hide() end
 				for _, piece in ipairs(self._pcHoverBorder or {}) do piece:Hide() end
@@ -241,7 +242,11 @@ function BuildRotationPage(rotationPage)
 			local rowData = rows[index]
 			local warning = GetServerDisabledRuleWarning(rowData)
 			local invalid = GetInvalidConditionWarning(rowData)
-			local missingFocus = rowData and rowData.enabled ~= false and RowReferencesFocus(rowData) and not FocusUnitAvailable()
+			-- A missing focus breaks the row whatever else is wrong with it, so this
+			-- must not be gated on the row being enabled: an unlearnt spell forces the
+			-- row disabled, and hiding the purple behind the orange told the player
+			-- there was nothing else to fix.
+			local missingFocus = rowData and RowReferencesFocus(rowData) and not FocusUnitAvailable()
 			if row._pcRefreshEnabledVisual then row._pcRefreshEnabledVisual() end
 			local conditionUsesFocus = ConditionReferencesFocus and ConditionReferencesFocus(rowData and rowData.conditions)
 			local targetUsesFocus = TrimLowerText(rowData and rowData.target or "") == "focus"

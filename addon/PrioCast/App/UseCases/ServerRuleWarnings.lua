@@ -55,7 +55,12 @@ end
 
 function GetServerDisabledRuleWarning(row)
 	local warning = { any = false, conditions = {}, disabledConditionAtoms = {}, conditionTarget = false, target = false, focusDisabled = false }
-	if type(row) ~= "table" or row.enabled == false then return warning end
+	-- Report the rule for every saved row, enabled or not. "Enabled" is about
+	-- whether a row will run, not whether the server would reject its conditions,
+	-- and a row is force-disabled for an unlearnt spell: returning early here made
+	-- the condition and target warnings vanish for exactly the rows that still
+	-- had something to tell the player.
+	if type(row) ~= "table" then return warning end
 	warning.focusDisabled = (ConditionReferencesFocus(row.conditions) or TrimLowerText(row.target) == "focus") and FocusSpecDisabled() or false
 	local seen = {}
 	local function addCondition(name, atom)
@@ -118,7 +123,7 @@ function AnalyseMissingItemRows(rows)
 	local report = { any = false, affectedRows = 0, rows = {}, names = {} }
 	for index, row in ipairs(InitialiseRotationRows(type(rows) == "table" and rows or {})) do
 		local spell = TrimText(row.spell or "")
-		if spell ~= "" and row.enabled ~= false and IsItemRowMissingItem(spell) then
+		if spell ~= "" and (row.enabled ~= false or row.forcedDisabled == true) and IsItemRowMissingItem(spell) then
 			report.any = true
 			report.affectedRows = report.affectedRows + 1
 			report.rows[index] = true
@@ -133,7 +138,9 @@ function AnalyseServerDisabledRows(rows)
 	local report = { any = false, focusDisabled = false, affectedRows = 0, conditionRows = 0, targetRows = 0, rows = {}, names = {} }
 	local normalised = InitialiseRotationRows(type(rows) == "table" and rows or {})
 	for index, row in ipairs(normalised) do
-		if row.enabled ~= false then
+		-- A row the player switched off is not worth reporting, but a row the addon
+		-- disabled for an unlearnt spell is: its conditions still apply once learnt.
+		if row.enabled ~= false or row.forcedDisabled == true then
 			local warning = GetServerDisabledRuleWarning(row)
 			if warning.any then
 				report.any = true
