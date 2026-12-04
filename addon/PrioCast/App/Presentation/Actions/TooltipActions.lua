@@ -4,6 +4,7 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 local GameTooltip = WoWUIAPI.getTooltip()
+local UNKNOWN_SPELL_ICON = _G.PrioCastModules and _G.PrioCastModules.UnknownSpellIcon
 
 function SpellDisplayData(spellText)
 	return GetSpellDisplayData(spellText, GetAccountPreference("spellIds"))
@@ -64,13 +65,22 @@ function ShowSpellButtonTooltip(button, spellText)
 	-- Unlearnt is a warning, not an error: the row is saved and synced, it just
 	-- cannot cast yet, so it reads orange like a missing item.
 	local unlearnt = not IsSpellKnown(spellText) and not IsItemRowMissingItem(spellText)
+	-- A hyperlink can render without an icon, and an unlearnt spell has no icon in
+	-- the client's cache at all, so the tooltip is drawn here instead: the spell's
+	-- own frame is what makes it look like a learnt spell's. Only a learnt spell
+	-- with a real hyperlink keeps the client-rendered form.
+	if unlearnt then shown = false end
 	if not shown then
 		local nameColour = unlearnt and THEME.warningOrange or THEME.accent
 		-- The unlearnt path cannot use SetSpellByID, so the icon has to be drawn
 		-- from the catalogue: without it the tooltip has no icon where a learnt
 		-- spell's would, which is exactly how it looks broken.
-		local iconPath = SpellDisplayIcon(spellText)
-		if unlearnt and not iconPath then iconPath = SpellDisplayIcon("#" .. tostring(spellId or "")) end
+		-- Resolve the icon by id first: ids are locale-proof, and the client can
+		-- answer for an unlearnt spell's texture by id where it cannot by name.
+		local iconPath
+		if spellId and spellId > 0 then iconPath = SpellDisplayIcon("#" .. tostring(spellId)) end
+		if not iconPath or iconPath == UNKNOWN_SPELL_ICON then iconPath = SpellDisplayIcon(spellText) end
+		if iconPath == UNKNOWN_SPELL_ICON then iconPath = nil end
 		local title = spellName or spellText
 		if type(title) ~= "string" or title == "" then title = spellText end
 		if iconPath then title = CroppedTooltipIcon(iconPath, 16) .. " " .. title end
@@ -340,11 +350,15 @@ function CreateSavedListTooltipAction(savedName, savedText, savedRows)
 		local invalidReport = AnalyseInvalidConditionRows(rows)
 		local missingFocus = not FocusUnitAvailable() and RotationReferencesFocus(rows)
 		local missingItemReport = AnalyseMissingItemRows(rows)
-		if AnalyseUnlearntRows(rows) then GameTooltip:AddLine(L.UI_LIST_UNLEARNT_SPELLS_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
-		if missingItemReport.any then GameTooltip:AddLine(L.UI_LIST_MISSING_ITEMS_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
+		-- Every reason a list will not run is listed, most severe first, and the
+		-- missing focus goes at the top: it is the only one the player fixes on
+		-- their own, and the one whose rows silently stop firing. Listing a single
+		-- warning here would hide the others.
+		if missingFocus and not FocusSpecDisabled() then GameTooltip:AddLine(L.UI_MISSING_FOCUS_INDICATOR, THEME.focusPurple[1], THEME.focusPurple[2], THEME.focusPurple[3], true) end
 		if invalidReport.any then GameTooltip:AddLine(L.UI_LIST_INVALID_CONDITIONS_TOOLTIP, THEME.error[1], THEME.error[2], THEME.error[3], true) end
 		if ruleReport.any then GameTooltip:AddLine(L.UI_LIST_SERVER_DISABLED_RULES_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
-		if missingFocus and not FocusSpecDisabled() then GameTooltip:AddLine(L.UI_MISSING_FOCUS_INDICATOR, THEME.focusPurple[1], THEME.focusPurple[2], THEME.focusPurple[3], true) end
+		if AnalyseUnlearntRows(rows) then GameTooltip:AddLine(L.UI_LIST_UNLEARNT_SPELLS_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
+		if missingItemReport.any then GameTooltip:AddLine(L.UI_LIST_MISSING_ITEMS_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
 		for rowIndex, row in ipairs(rows) do
 			local condition = TrimText(row.conditions or "")
 			local target = TrimText(row.target or "")

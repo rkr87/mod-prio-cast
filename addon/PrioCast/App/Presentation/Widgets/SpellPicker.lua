@@ -64,7 +64,9 @@ function ShowSpellPicker(anchor, rowIndex)
 					if b.icon then b.icon:SetTexture(item.icon or SpellDisplayIcon(item.name)) end
 					if b.label then
 						b:SetText(""); b.label:SetText(labelText)
-						local colour = item.unlearnt and THEME.error or THEME.text
+						-- Orange, not red: red means an invalid condition that blocks the
+					-- sync, while an unlearnt row is only skipped until it is trained.
+					local colour = item.unlearnt and THEME.warningOrange or THEME.text
 						if b.label.SetTextColor then b.label:SetTextColor(colour[1], colour[2], colour[3]) end
 					else b:SetText(labelText) end
 					b:SetScript("OnClick", CreateSelectSpellAction(self, item))
