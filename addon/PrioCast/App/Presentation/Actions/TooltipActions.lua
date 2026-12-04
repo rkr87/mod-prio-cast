@@ -32,7 +32,9 @@ function ShowSpellButtonTooltip(button, spellText)
 		GameTooltip:SetText(spellName or spellText, THEME.accent[1], THEME.accent[2], THEME.accent[3])
 		if rank and rank ~= "" then GameTooltip:AddLine(rank, THEME.serverLogText[1], THEME.serverLogText[2], THEME.serverLogText[3]) end
 	end
-	if not IsSpellKnown(spellText) then
+	if IsItemRowMissingItem(spellText) then
+		GameTooltip:AddLine(L.UI_ITEM_NOT_CARRIED_RETAINED, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
+	elseif not IsSpellKnown(spellText) then
 		GameTooltip:AddLine(L.UI_NOT_LEARNED_RETAINED_LOCALLY, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
 		local metadata = ApplicationPorts.spellbook.classSpellMetadata(spellText)
 		if metadata then
@@ -291,6 +293,8 @@ function CreateSavedListTooltipAction(savedName, savedText, savedRows)
 		local ruleReport = AnalyseServerDisabledRows(rows)
 		local invalidReport = AnalyseInvalidConditionRows(rows)
 		local missingFocus = not FocusUnitAvailable() and RotationReferencesFocus(rows)
+		local missingItemReport = AnalyseMissingItemRows(rows)
+		if missingItemReport.any then GameTooltip:AddLine(L.UI_LIST_MISSING_ITEMS_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
 		if invalidReport.any then GameTooltip:AddLine(L.UI_LIST_INVALID_CONDITIONS_TOOLTIP, THEME.error[1], THEME.error[2], THEME.error[3], true) end
 		if ruleReport.any then GameTooltip:AddLine(L.UI_LIST_SERVER_DISABLED_RULES_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
 		if missingFocus and not FocusSpecDisabled() then GameTooltip:AddLine(L.UI_MISSING_FOCUS_INDICATOR, THEME.focusPurple[1], THEME.focusPurple[2], THEME.focusPurple[3], true) end
@@ -300,10 +304,12 @@ function CreateSavedListTooltipAction(savedName, savedText, savedRows)
 			local namedTarget = target:match("^unit:(.+)$")
 			local targetLabel = namedTarget and ("@unit(" .. namedTarget .. ")") or (target ~= "" and ("@" .. target) or "")
 			local spell = tostring(row.spell or "")
-			local known = spell ~= "" and IsSpellKnown(spell)
+			local known = spell ~= "" and RowIsUsable(spell)
 			local rowDisabled = row.enabled == false or not known
 			local iconPath = SpellDisplayIcon(spell)
-			local spellLabel = rowDisabled and ThemeColourMarkup("error", spell) or spell
+			local missingItem = missingItemReport.rows[rowIndex]
+			local spellLabel = (rowDisabled and not missingItem) and ThemeColourMarkup("error", spell)
+				or (missingItem and ThemeColourMarkup("warningOrange", SpellRowLabel(spell)) or SpellRowLabel(spell))
 			local warning = ruleReport.rows[rowIndex]
 			local invalidWarning = invalidReport.rows[rowIndex]
 			local detail = iconPath and (CroppedTooltipIcon(iconPath, 16) .. " " .. spellLabel) or spellLabel

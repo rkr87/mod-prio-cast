@@ -98,6 +98,23 @@ function GetServerDisabledRuleWarning(row)
 	return warning
 end
 
+-- Rows naming an item the player is not carrying. They stay in the rotation and
+-- stay synced; the list tooltip flags them in orange like an unlearnt spell.
+function AnalyseMissingItemRows(rows)
+	local report = { any = false, affectedRows = 0, rows = {}, names = {} }
+	for index, row in ipairs(InitialiseRotationRows(type(rows) == "table" and rows or {})) do
+		local spell = TrimText(row.spell or "")
+		if spell ~= "" and row.enabled ~= false and IsItemRowMissingItem(spell) then
+			report.any = true
+			report.affectedRows = report.affectedRows + 1
+			report.rows[index] = true
+			local label = SpellRowLabel(spell)
+			if label and label ~= "" then report.names[#report.names + 1] = label end
+		end
+	end
+	return report
+end
+
 function AnalyseServerDisabledRows(rows)
 	local report = { any = false, focusDisabled = false, affectedRows = 0, conditionRows = 0, targetRows = 0, rows = {}, names = {} }
 	local normalised = InitialiseRotationRows(type(rows) == "table" and rows or {})

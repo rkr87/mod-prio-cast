@@ -124,10 +124,11 @@ function BuildRotationPage(rotationPage)
 				local serverWarning = GetServerDisabledRuleWarning(rowData)
 				local savedEnabled = rowData.enabled ~= false
 				local hasSpell = TrimText(rowData.spell or "") ~= ""
-				local known = hasSpell and IsSpellKnown(rowData.spell)
+				local known = hasSpell and RowIsUsable(rowData.spell)
+				local missingItem = hasSpell and IsItemRowMissingItem(rowData.spell)
 				local missingFocus = savedEnabled and RowReferencesFocus(rowData) and not FocusUnitAvailable()
 				local enabled = savedEnabled and known and not serverWarning.any and not missingFocus
-				if serverWarning.any and savedEnabled then
+				if (serverWarning.any or missingItem) and savedEnabled then
 					enabledFill:SetVertexColor(THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], THEME.alpha.opaque)
 				elseif missingFocus then
 					enabledFill:SetVertexColor(THEME.focusPurple[1], THEME.focusPurple[2], THEME.focusPurple[3], THEME.alpha.opaque)
@@ -243,6 +244,8 @@ function BuildRotationPage(rotationPage)
 			SetServerRuleWarningBorder(row._pcTargetButton, warning.target)
 			SetFocusWarningBorder(row._pcTargetButton, missingFocus and targetUsesFocus, warning.target or warning.focusDisabled)
 			local spellText = rowData and TrimText(rowData.spell or "") or ""
+			-- An item row whose item is not carried keeps its place in the rotation
+			-- and is flagged the same way an unlearnt spell is.
 			SetServerRuleWarningBorder(row._pcSpellButton, spellText ~= "" and not IsSpellKnown(spellText))
 			if row._pcTargetButton then
 				local body = TARGET_HELP
