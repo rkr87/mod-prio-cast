@@ -1247,17 +1247,14 @@ static bool EvaluatePayload(Player* player, uint64 guid)
                     CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item not equipped or not in bags, skipped");
                     continue;
                 }
-                // An item on cooldown is not a failure of the rotation: report
-                // it and fall through so a later row can act instead.
                 uint32 onUse = ItemOnUseSpell(player, e.itemId);
                 if (!onUse)
                 {
                     CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item has no on-use effect, skipped");
                     continue;
                 }
-                // Routed through a helper so the gate builds on cores with
-                // either HasSpellCooldown or SpellHistory.
-                if (ItemSpellOnCooldown(player, onUse))
+                // Item cooldowns are keyed by the item as well as the spell.
+                if (ItemSpellOnCooldown(player, onUse, e.itemId))
                 {
                     CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item on cooldown, skipped");
                     continue;

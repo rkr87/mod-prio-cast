@@ -99,7 +99,7 @@ namespace PrioCast::Server
     // check cooldowns and report a reason before the core takes over.
     uint32_t ItemOnUseSpell(Player* player, uint32_t itemId);
     // Works with either Player::HasSpellCooldown or SpellHistory::HasCooldown.
-    bool ItemSpellOnCooldown(Player* player, uint32_t spellId);
+    bool ItemSpellOnCooldown(Player* player, uint32_t spellId, uint32_t itemId);
     UseItemResult UseOwnedItem(Player* player, uint32_t itemId, Unit* target);
     char const* UseItemResultName(UseItemResult result);
     char const* CastResultName(SpellCastResult result);

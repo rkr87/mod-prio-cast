@@ -280,22 +280,28 @@ namespace PrioCast::Server
     // Works across core generations: older cores answer Player::HasSpellCooldown,
     // current AzerothCore routes the query through SpellHistory. This has to be a
     // template so the unused branch is discarded rather than compiled.
+    // Items key their cooldown by the spell AND the item entry. SpellHistory looks
+    // up the item's template category when given the item, so a spell-only query
+    // misses it and leaves the row looking ready while the core refuses the use.
     template <typename PlayerT>
-    bool CooldownProbe(PlayerT* player, uint32 spellId)
+    bool CooldownProbe(PlayerT* player, uint32 spellId, uint32 itemId)
     {
-        if constexpr (requires { player->HasSpellCooldown(spellId); })
+        if constexpr (requires { player->GetSpellHistory()->HasCooldown(spellId, itemId); })
+            // Cores differ on whether an item's cooldown is stored against the
+            // item entry or the spell alone, so both keys have to be asked.
+            return player->GetSpellHistory()->HasCooldown(spellId, itemId)
+                || player->GetSpellHistory()->HasCooldown(spellId, 0);
+        else if constexpr (requires { player->HasSpellCooldown(spellId); })
             return player->HasSpellCooldown(spellId);
-        else if constexpr (requires { player->GetSpellHistory()->HasCooldown(spellId); })
-            return player->GetSpellHistory()->HasCooldown(spellId);
         else
             return false;   // no cooldown API: the core still enforces it on use
     }
 
-    bool ItemSpellOnCooldown(Player* player, uint32 spellId)
+    bool ItemSpellOnCooldown(Player* player, uint32 spellId, uint32 itemId)
     {
         if (!player || !spellId)
             return false;
-        return CooldownProbe(player, spellId);
+        return CooldownProbe(player, spellId, itemId);
     }
 
     UseItemResult UseOwnedItem(Player* player, uint32 itemId, Unit* target)
