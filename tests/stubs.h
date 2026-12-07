@@ -146,6 +146,8 @@ class SpellInfo {
 public:
     uint32 Id = 0;
     bool selfCast = false;
+    bool passive = false;   // mirrors SPELL_ATTR0_PASSIVE
+    bool IsPassive() const { return passive; }
     bool canTargetFriendly = true;
     bool canTargetHostile = true;
     SpellCastResult CheckExplicitTarget(WorldObject const* caster, WorldObject const* target, Item const* itemTarget = nullptr) const;

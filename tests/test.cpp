@@ -1548,11 +1548,95 @@ int main()
     SendTaggedPCCommand(cmd, &h, "set - $$$");
     check(".pc set with no valid entries refuses to store", g_msgs.back().find("no valid entries") != std::string::npos);
     check("nothing was stored (press casts nothing)", (simulateTrigger(player), g_casts.empty()));
+    g_spellInfos[5308].Id = 5308;
     g_lastUploadStartMs[player.GetGUID().GetCounter()] = MilliNow() - 2001;
-    SendTaggedPCCommand(cmd, &h, "set - ~5308' OR '1'='1");
-    check(".pc set rejects payloads with SQL-hostile characters",
-          g_msgs.back().find("invalid characters") != std::string::npos);
+    g_msgs.clear();
+    SendTaggedPCCommand(cmd, &h,
+        // the addon sends DNF, not the readable expression
+        "set - [aura:Nature's Grasp][class:MAGE][distance<10,enemies(10)>1,!rooted(@self)]~5308");
+    check("a rotation whose aura name contains an apostrophe syncs",
+          g_msgs.back().find("invalid characters") == std::string::npos
+          && g_msgs.back().find("rotation saved (1 entries") != std::string::npos);
+    bool quoteDoubled = false;
+    for (std::string const& sql : CharacterDatabase.execCalls)
+        if (sql.find("Nature''s Grasp") != std::string::npos) quoteDoubled = true;
+    check("the apostrophe is doubled in the SQL literal, so it cannot end the string",
+          quoteDoubled);
+    check("the apostrophe alone does not make a row invalid",
+          g_msgs.back().find("invalid-condition") == std::string::npos);
+    g_msgs.clear();
+    g_lastUploadStartMs[player.GetGUID().GetCounter()] = MilliNow() - 2001;
+    SendTaggedPCCommand(cmd, &h, "set - [aura(@self):Mana\\Burn]~5308");
+    bool backslashDoubled = false;
+    for (std::string const& sql : CharacterDatabase.execCalls)
+        if (sql.find("Mana\\\\Burn") != std::string::npos) backslashDoubled = true;
+    check("a backslash is doubled too, so it cannot neutralise the quote after it",
+          backslashDoubled);
+    g_lastUploadStartMs[player.GetGUID().GetCounter()] = MilliNow() - 2001;
+    check("control characters are still refused outright",
+          (SendTaggedPCCommand(cmd, &h, std::string("set - ~5308") + char(1) + "x"),
+           g_msgs.back().find("invalid characters") != std::string::npos));
     resetWorld();
+
+    // --- Test 51e: profession, passive, campfire and trigger rows never store
+    {
+        resetWorld(); resetPlayer(player);
+        g_spellInfos[2018].Id = 2018;                  // Blacksmithing
+        g_spellInfos[818].Id = 818;                    // Basic Campfire
+        g_spellInfos[47322].Id = 47322;                // the action-bar trigger
+        g_spellInfos[5308].Id = 5308;                  // a real rotation spell
+        g_spellInfos[12345].Id = 12345;
+        g_spellInfos[12345].passive = true;            // unlearnt passive
+        g_msgs.clear();
+        SendTaggedPCCommand(cmd, &h, "set - ~2018|~818|~47322|~12345|~5308");
+        check("profession, campfire, trigger and passive rows are dropped, the real spell is kept",
+              GetStoredParsedPayload(player.GetGUID().GetCounter())
+              && GetStoredParsedPayload(player.GetGUID().GetCounter())->entries.size() == 1
+              && GetStoredParsedPayload(player.GetGUID().GetCounter())->entries[0].spellId == 5308);
+        check("the saved message names how many rows were dropped and why",
+              g_msgs.back().find("rotation saved (1 entries") != std::string::npos
+              && g_msgs.back().find("non-rotation rows rejected: 4") != std::string::npos
+              && g_msgs.back().find("profession, passive or trigger spell") != std::string::npos);
+        resetWorld(); resetPlayer(player);
+        g_spellInfos[2018].Id = 2018;
+        g_msgs.clear();
+        SendTaggedPCCommand(cmd, &h, "set - ~2018|~818");
+        check("a payload of nothing but non-rotation rows stores nothing",
+              GetStoredForTest(player).empty() && g_msgs.back().find("no valid entries") != std::string::npos
+              && g_msgs.back().find("non-rotation rows rejected: 2") != std::string::npos);
+        check("nothing was stored, so a press casts nothing", (simulateTrigger(player), g_casts.empty()));
+        resetWorld(); resetPlayer(player);
+        g_spellInfos[2018].Id = 2018;
+        g_msgs.clear();
+        std::string full = "~5308|~2018|~5308";
+        SendTaggedPCCommand(cmd, &h, ("chunk 202 1 1 " + full).c_str());
+        check("a chunked upload drops non-rotation rows on assembly and says so",
+              GetStoredParsedPayload(player.GetGUID().GetCounter())
+              && GetStoredParsedPayload(player.GetGUID().GetCounter())->entries.size() == 2
+              && g_msgs.back().find("non-rotation rows rejected: 1") != std::string::npos);
+        resetWorld(); resetPlayer(player);
+        g_spellInfos[2018].Id = 2018;
+        g_spellInfos[5308].Id = 5308;
+        {
+            PrioCast::Conditions::ParsedPayload legacy;
+            PrioCast::Conditions::Entry row{};
+            row.spellId = 2018;
+            legacy.entries.push_back(row);
+            PrioCast::Conditions::Entry real{};
+            real.spellId = 5308;
+            legacy.entries.push_back(real);
+            std::lock_guard<std::mutex> lock(g_storedConfigMutex);
+            g_storedConfig[player.GetGUID().GetCounter()] = "~2018|~5308";
+            g_storedParsedConfig[player.GetGUID().GetCounter()] = std::make_shared<PrioCast::Conditions::ParsedPayload const>(legacy);
+        }
+        // Without these the row is skipped for the wrong reason and proves nothing.
+        player.learnSpell(2018);
+        player.learnSpell(5308);
+        simulateTrigger(player);
+        check("a rotation stored before the filter never casts a profession spell",
+              g_casts.size() == 1 && g_casts[0] == 5308);
+        resetWorld();
+    }
 
     // --- Test 54: chunked upload (.pc chunk) — out-of-order, guards, completion
     {
@@ -2266,20 +2350,20 @@ int main()
         valid = true;
         groups = PrioCast::Conditions::ParseGroups("[enemies(51)>0]", {}, &valid);
         check("unit-count radii above 50 yards are rejected", !valid && groups.empty());
-        uint32 entries = 0, invalidRows = 0;
+        uint32 entries = 0, invalidRows = 0, nonRotationRows = 0;
         uint64 guid = 900002;
-        auto result = SavePayloadFromWire(guid, "[hp<50,bad]~5308|~12294", "Strict", MAX_PAYLOAD, entries, invalidRows);
+        auto result = SavePayloadFromWire(guid, "[hp<50,bad]~5308|~12294", "Strict", MAX_PAYLOAD, entries, invalidRows, nonRotationRows);
         check("wire save drops the full malformed row but retains later valid rows",
             result == SaveResult::Ok && entries == 1 && invalidRows == 1
             && GetStoredParsedPayload(guid) && GetStoredParsedPayload(guid)->entries.size() == 1);
         ClearPayload(guid);
     }
     {
-        uint32 entries = 0, invalidRows = 0;
+        uint32 entries = 0, invalidRows = 0, nonRotationRows = 0;
         uint64 guid = 900001;
-        auto saved = SavePayloadFromWire(guid, "~5308", "Previous", MAX_PAYLOAD, entries, invalidRows);
+        auto saved = SavePayloadFromWire(guid, "~5308", "Previous", MAX_PAYLOAD, entries, invalidRows, nonRotationRows);
         CharacterDatabase.failBeginTransaction = true;
-        auto failed = SavePayloadFromWire(guid, "~12294", "Replacement", MAX_PAYLOAD, entries, invalidRows);
+        auto failed = SavePayloadFromWire(guid, "~12294", "Replacement", MAX_PAYLOAD, entries, invalidRows, nonRotationRows);
         ClearPayload(guid);
         check("database transaction setup failure leaves the previous rotation cache intact",
             saved == SaveResult::Ok && failed == SaveResult::PersistenceFailure
