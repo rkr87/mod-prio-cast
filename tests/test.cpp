@@ -2901,6 +2901,28 @@ int main()
         check("an item on cooldown falls through to the next row",
               player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
 
+        // Items key their cooldown by spell AND item entry. A check that asks by
+        // spell alone misses it and leaves the row looking ready, so the macro
+        // retries the same item every press.
+        resetWorld(); resetPlayer(player);
+        player.equipped[13] = 6948;
+        player.onCdByItem[6948].insert(8690);
+        press(h, player, "~i6948|~5308");
+        check("an item cooldown keyed by the item is not retried forever",
+              player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
+
+        // The same cooldown must not block a different item.
+        resetWorld(); resetPlayer(player);
+        player.equipped[13] = 6948;
+        player.items[42643] = 1;
+        sObjectMgr->SetOnUseSpell(42643, 67670);
+        player.onCdByItem[6948].insert(8690);
+        press(h, player, "~i42643|~5308");
+        check("one item's cooldown does not block another item",
+              player.itemUseCasts[42643] == 1);
+
+
+
         // A spell row is unaffected: still cast as a spell, item path untouched.
         resetWorld(); resetPlayer(player);
         press(h, player, "~5308");

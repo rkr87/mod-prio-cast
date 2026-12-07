@@ -532,7 +532,7 @@ static std::vector<uint32> g_learnedSpells;
 class Player : public Unit {
 public:
     EventProcessor m_Events;
-    Player() { guid.raw = 42; hostile = false; isPlayerUnit = true; }
+    Player() : spellHistory{ this } { guid.raw = 42; hostile = false; isPlayerUnit = true; }
     Player* ToPlayer() override { return this; }
     void learnSpell(uint32 id, bool = false, bool = false) { g_learnedSpells.push_back(id); known.insert(id); }
     WorldSession* GetSession() const { static WorldSession s; const_cast<WorldSession*>(&s)->SetPlayer(const_cast<Player*>(this)); return const_cast<WorldSession*>(&s); }
@@ -601,6 +601,21 @@ public:
     }
     std::unordered_set<uint32> known = {5308, 12294, 34428, 7384, 13655, 2457, 9999, 47322};
     std::unordered_set<uint32> onCd;
+    // Item cooldowns are keyed by spell AND item, as the core's SpellHistory does.
+    // A check that ignores the item misses them.
+    std::unordered_map<uint32, std::unordered_set<uint32>> onCdByItem;
+    struct StubSpellHistory {
+        bool HasCooldown(uint32 spellId, uint32 itemId = 0) const {
+            if (itemId) {
+                auto it = owner->onCdByItem.find(itemId);
+                return it != owner->onCdByItem.end() && it->second.count(spellId) != 0;
+            }
+            return owner->onCd.count(spellId) != 0;
+        }
+        Player* owner = nullptr;
+    } spellHistory;
+    StubSpellHistory* GetSpellHistory() { return &spellHistory; }
+    StubSpellHistory const* GetSpellHistory() const { return &spellHistory; }
     bool HasSpell(uint32 id) const { return known.count(id) != 0; }
     bool HasSpellCooldown(uint32 id) const { return onCd.count(id) != 0; }
     // the module calls player->CastSpell(targets, info, nullptr, TRIGGERED_NONE)
