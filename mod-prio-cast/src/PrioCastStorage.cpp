@@ -111,16 +111,15 @@ namespace PrioCast::Server
     }
     uint64 ReadDbNumber(Field const& field) { return std::strtoull(field.Get<std::string>().c_str(), nullptr, 10); }
 
+    // MySQL treats a backslash as an escape character, so it needs doubling too.
     std::string DbEscape(std::string const& s)
     {
         std::string out;
-        out.reserve(s.size() + 8);
+        out.reserve(s.size() + 16);
         for (char c : s)
         {
-            if (c == '\'')
-                out += "''";
-            else
-                out += c;
+            if (c == '\'' || c == '\\') out += c;
+            out += c;
         }
         return out;
     }
@@ -387,12 +386,11 @@ namespace PrioCast::Server
         return true;
     }
 
-    // payloads ride into SQL — reject anything outside printable ASCII (defence in depth;
-    // the parser would reject garbage anyway, this is just the storage layer being careful)
+    // A quote is legal: aura names such as "Nature's Grasp" contain one.
     bool PayloadSafeForDb(std::string const& s)
     {
         for (unsigned char c : s)
-            if (c < 0x20 || c == 0x7f || c == '\'' || c == '\\')
+            if (c < 0x20 || c == 0x7f)
                 return false;
         return true;
     }
@@ -400,10 +398,11 @@ namespace PrioCast::Server
     // shared tail of `.pc set` and completed chunked uploads: validate and
     // persist the raw payload, parsed rows, and rotation name together.
     SaveResult SavePayloadFromWire(uint64 guidKey, std::string const& payload, std::string const& rotationName,
-        size_t sizeCap, uint32& entriesOut, uint32& invalidRowsOut)
+        size_t sizeCap, uint32& entriesOut, uint32& invalidRowsOut, uint32& nonRotationRowsOut)
     {
         entriesOut = 0;
         invalidRowsOut = 0;
+        nonRotationRowsOut = 0;
         if (payload.empty())
             return SaveResult::Empty;
         if (payload.size() > sizeCap)
@@ -411,6 +410,15 @@ namespace PrioCast::Server
         if (!PayloadSafeForDb(payload))
             return SaveResult::InvalidChars;
         ParsedPayload parsed = ParseEntries(payload);
+        // Rows the addon filters out of the picker.
+        for (size_t i = parsed.entries.size(); i-- > 0;)
+        {
+            Entry const& entry = parsed.entries[i];
+            if (entry.isItem || !IsNonRotationSpellRow(entry.spellId))
+                continue;
+            parsed.entries.erase(parsed.entries.begin() + static_cast<long>(i));
+            ++nonRotationRowsOut;
+        }
         invalidRowsOut = parsed.invalidConditionRows;
         if (parsed.tooManyEntries)
             return SaveResult::TooManyEntries;
