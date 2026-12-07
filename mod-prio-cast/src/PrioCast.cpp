@@ -83,6 +83,53 @@ using namespace Acore::ChatCommands;
 
 namespace PrioCast::Server
 {
+    namespace
+    {
+        // Mirrors NON_ROTATION_IDS in the addon's ProfessionSkills.lua.
+        constexpr uint32 NON_ROTATION_SPELL_IDS[] = {
+            2018, 3100, 3538, 9785, 29844, 51300,          // Blacksmithing
+            2259, 3101, 3464, 11611, 28596, 28597, 51304,  // Alchemy
+            2108, 3104, 3811, 10662, 32549, 51302,         // Leatherworking
+            3908, 3909, 3910, 12180, 26790, 51309,         // Tailoring
+            4036, 4037, 4038, 12656, 30350, 51306,         // Engineering
+            7411, 7412, 7413, 13920, 28029, 51313,         // Enchanting
+            2366, 2368, 3570, 11993, 28695, 50300,         // Herbalism
+            2575, 2576, 3564, 10248, 29354, 50310,         // Mining
+            8613, 8617, 8618, 10768, 32678, 50305,         // Skinning
+            25229, 25230, 28894, 28895, 28897, 51311,      // Jewelcrafting
+            45357, 45358, 45359, 45360, 45361, 45363,      // Inscription
+            2550, 3102, 3413, 18260, 33359, 51296,         // Cooking
+            3273, 3274, 7924, 10846, 27028, 45542,         // First Aid
+            7620, 7731, 7732, 18248, 33095, 64484,         // Fishing
+            2580, 2383, 43308,                             // Find Minerals, Find Herbs, Find Fish
+            2656, 2657, 3569, 10097, 29356,                // Smelting
+            13262, 51005, 31252, 55503,                    // Disenchant, Milling, Prospecting, Lifeblood
+            818, 25535, 44437,                             // Campfires
+        };
+    }
+
+    bool IsNonRotationSpellId(uint32_t spellId)
+    {
+        for (uint32 const id : NON_ROTATION_SPELL_IDS)
+            if (id == spellId)
+                return true;
+        return false;
+    }
+
+    bool IsNonRotationSpellRow(uint32_t spellId)
+    {
+        if (!spellId || IsNonRotationSpellId(spellId))
+            return true;
+        if (uint32 const trigger = g_triggerSpellId.load(std::memory_order_relaxed))
+            if (spellId == trigger)
+                return true;
+        if (!sSpellMgr)
+            return false;
+        if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId))
+            return info->IsPassive();
+        return false;   // unknown ids are skipped at cast time, not a rotation-shape error
+    }
+
     using PrioCast::Conditions::Atom;
     using PrioCast::Conditions::CmpOp;
     using PrioCast::Conditions::Entry;
@@ -1227,6 +1274,12 @@ static bool EvaluatePayload(Player* player, uint64 guid)
             if (!player->HasSpell(e.spellId))
             {
                 CandidateRejectedMsg(ctx, EntryLabel(i + 1, e.spellId) + ": spell not known, skipped");
+                continue;
+            }
+            // Rotations stored before the filter existed can still hold one of these.
+            if (IsNonRotationSpellRow(e.spellId))
+            {
+                CandidateRejectedMsg(ctx, EntryLabel(i + 1, e.spellId) + ": profession, passive or trigger spell, skipped");
                 continue;
             }
 

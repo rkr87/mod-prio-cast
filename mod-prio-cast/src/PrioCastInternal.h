@@ -135,7 +135,9 @@ namespace PrioCast::Server
     std::string GetStoredRotationName(uint64_t guid);
 
     enum class SaveResult { Ok, Empty, TooLong, InvalidChars, NoEntries, TooManyEntries, PersistenceFailure };
-    SaveResult SavePayloadFromWire(uint64_t guidKey, std::string const& payload, std::string const& rotationName, size_t sizeCap, uint32_t& entriesOut, uint32_t& invalidRowsOut);
+    bool IsNonRotationSpellId(uint32_t spellId);
+    bool IsNonRotationSpellRow(uint32_t spellId);
+    SaveResult SavePayloadFromWire(uint64_t guidKey, std::string const& payload, std::string const& rotationName, size_t sizeCap, uint32_t& entriesOut, uint32_t& invalidRowsOut, uint32_t& nonRotationRowsOut);
 
     struct ChunkUpload
     {
