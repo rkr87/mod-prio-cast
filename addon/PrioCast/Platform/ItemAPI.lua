@@ -6,8 +6,7 @@ setfenv(1, ns)
 
 WoWItemAPI = WoWItemAPI or {}
 
--- Bag and equipment scans run on the picker and on every known-check, so keep a
--- short-lived cache that a slot change or the caller can drop.
+-- Scans run on every known-check; the cache is dropped on a slot change.
 local CACHE_SECONDS = 1
 local cache = { equipped = nil, bags = nil, stamp = nil }
 local function cachedNow()
@@ -31,9 +30,7 @@ local getContainerItemLink = BindWoWGlobal("GetContainerItemLink")
 local getContainerNumSlots = BindWoWGlobal("GetContainerNumSlots")
 local getItemSpell = BindWoWGlobal("GetItemSpell")
 
--- Every equipment slot can hold an on-use item: trinkets, but also jewelcrafting
--- necklaces, signet rings, off-hand frills and engineering weapons. Rather than
--- guessing from slot numbers, the item itself is asked whether it has a use.
+-- Any equipment slot can hold an on-use item, so ask the item, not the slot.
 local EQUIPMENT_SLOTS = {}
 for slot = 0, 19 do EQUIPMENT_SLOTS[#EQUIPMENT_SLOTS + 1] = slot end
 
@@ -46,19 +43,9 @@ local function parseItemLink(link)
 	return id, name
 end
 
--- GetItemSpell answers exactly the question the picker asks: it returns the
--- spell name for anything that can be used, and nil otherwise.
---
---   GetItemSpell(6948)  -> "Hearthstone"
---   GetItemSpell(22829) -> "Healing Potion"
---   GetItemSpell(44099) -> nil
---
--- The spell id is not needed and is not wanted: 3.3.5 returns (name, rank) with
--- no id, and the item row travels as ~i<itemId> anyway, so the server resolves
--- the on-use spell itself when it casts.
+-- Names an on-use spell or nil. 3.3.5 returns no spell id, and the wire form
+-- carries the item id, so the server resolves the spell when it casts.
 local function canUse(id)
-	-- The bound wrapper always exists and returns nil when the global behind it
-	-- is missing, so ask the global directly to tell "no API" from "not usable".
 	if not getItemSpell or type(_G.GetItemSpell) ~= "function" then return nil end
 	local ok, spellName = pcall(getItemSpell, id)
 	if not ok then return nil end

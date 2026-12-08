@@ -8,9 +8,7 @@ WoWChatAPI.registerMessageFilter("CHAT_MSG_WHISPER_INFORM", function(self, event
 	if msg and msg:lower():find("^%" .. "." .. "pc") then return true end
 end)
 
-------------------------------------------------------------------------------
 -- spellbook refresh + first sync on login
-------------------------------------------------------------------------------
 eventFrame = WoWRuntimeAPI.createFrame("Frame")
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent("PLAYER_LOGIN")
@@ -60,8 +58,7 @@ eventFrame:SetScript("OnEvent", function(self, event, loadedAddon)
 		HandleApplicationFocusChanged()
 		return
 	elseif event == "PLAYER_LOGIN" then
-		-- small delay so the spellbook is populated; then rescan and re-push
-		-- the active saved list, if any, so the server has the selected copy
+		-- Delay lets the spellbook populate before the rescan.
 		Deferred(0.5, function()
 			ScanSpellbook()
 			NotifyPresentation("refresh-row-availability")
@@ -98,12 +95,8 @@ eventFrame:SetScript("OnEvent", function(self, event, loadedAddon)
 	end
 end)
 
-------------------------------------------------------------------------------
 -- /pcconfig — ElvUI-style tabbed console: Rotation, Lists, Log, Guide.
 -- Pure WoW frames and SavedVariables; no external UI libraries.
-------------------------------------------------------------------------------
 
-------------------------------------------------------------------------------
 -- Named-list create, edit, and delete actions are available in the Lists UI.
 -- /pclist use <name> is retained for generated sync macros.
-------------------------------------------------------------------------------
