@@ -1259,6 +1259,16 @@ static bool EvaluatePayload(Player* player, uint64 guid)
                     CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item on cooldown, skipped");
                     continue;
                 }
+                if (sSpellMgr && sSpellMgr->GetSpellInfo(onUse))
+                {
+                    SpellCastResult itemProbe = ProbeCast(player, ctx.target, onUse);
+                    if (itemProbe != SPELL_CAST_OK)
+                    {
+                        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item not usable right now ("
+                            + CastResultName(itemProbe) + "), skipped");
+                        continue;
+                    }
+                }
                 CastMsg(ctx, "PASS -> using item #" + std::to_string(e.itemId));
                 UseItemResult used = UseOwnedItem(player, e.itemId, ctx.target);
                 if (used != UseItemResult::Ok)
