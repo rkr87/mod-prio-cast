@@ -58,9 +58,7 @@ namespace PrioCast::Server
         return unit->GetVictim();
     }
 
-    // ------------------------------------------------------------------
     // distance helpers (2D / 3D yards)
-    // ------------------------------------------------------------------
     float Dist2D(WorldObject const* a, WorldObject const* b)
     {
         float dx = a->GetPositionX() - b->GetPositionX();
@@ -89,22 +87,18 @@ namespace PrioCast::Server
         return (dx * ox + dy * oy) / len;
     }
 
-    // ------------------------------------------------------------------
     // aura / unit helpers
-    // ------------------------------------------------------------------
     bool HasAuraSafe(Unit* unit, uint32 spellId)
     {
         return unit && spellId && unit->HasAura(spellId);
     }
 
-    // ------------------------------------------------------------------
-    // target selection — mirror what the client would do for a bare /cast.
-    // Self-target spells (Bloodrage, Sweeping Strikes, ...) go on the
-    // player even with an enemy selected; other spells go on the
-    // selected target, or (no selection) on nothing, which makes
-    // CheckExplicitTarget fail for spells that need an explicit target
-    // and pass for untargeted/AoE spells.
-    // ------------------------------------------------------------------
+    // Mirrors what the client does for a bare /cast.
+// Self-target spells (Bloodrage, Sweeping Strikes, ...) go on the
+// player even with an enemy selected; other spells go on the
+// selected target, or (no selection) on nothing, which makes
+// CheckExplicitTarget fail for spells that need an explicit target
+// and pass for untargeted/AoE spells.
     Unit* ResolveCastTarget(Player* player, Unit* target, SpellInfo const* spellInfo, bool explicitTarget)
     {
         if (explicitTarget && target)
@@ -116,39 +110,16 @@ namespace PrioCast::Server
         return nullptr;   // spell needs no explicit target (e.g. cleave) or can't cast
     }
 
-    // A spell cast or channel of ours is in flight (the cast bar is running).
-    // 3.3.5a has no client-side cast queue — starting another spell cancels the
-    // bar — so the macro must not fire while this returns true.
-    // Use the core's own predicate (same one the AI uses): an unfinished
-    // GENERIC-type spell with GetCastTime() != 0, or any channel in flight.
-    // NOT "m_currentSpells[CURRENT_GENERIC_SPELL] != nullptr": a finished or
-    // delayed/queued instant stays in that slot for the rest of the GCD, which
-    // would hold the macro forever while combat-spamming — GetCurrentSpell
-    // alone is NOT a cast-bar check.
-    // Melee swings and auto-repeats (wands / Auto Shot) don't block.
+    // Our cast bar is running. 3.3.5a has no cast queue, so starting another
+    // spell cancels it. GetCurrentSpell is not a cast-bar test: a finished
+    // instant lingers in that slot for the rest of the GCD.
     bool IsOwnCastInFlight(Player* player)
     {
         return player->IsNonMeleeSpellCast(/*withDelayed=*/false, /*skipChanneled=*/false, /*skipAutorepeat=*/true);
     }
 
-    // ------------------------------------------------------------------
-    // castability probe — the silent heart of the module.
-    //
-    // Spell::CheckCast(true) sends NOTHING to the client and consumes
-    // nothing (no power, no cooldown, no charges, no GCD). It runs the
-    // exact validation prepare() runs: cooldowns, GCD, stance/form
-    // requirements, caster aura-state requirements (such as those for
-    // Overpower, Revenge, or Victory Rush), stun /
-    // silence checks, range, LoS, pet presence, and more. The one edge
-    // case worth noting: none — the probe loads the spell's scripts first,
-    // exactly like prepare() does, so even SpellScript CheckCast hooks
-    // are honoured. The probe sends NO client errors and consumes nothing.
-    //
-    // Note: during the global cooldown the probe reports NOT_READY —
-    // which is the truth: a spell on GCD cannot be cast right now. This
-    // also means a macro press swallowed by the GCD casts nothing extra.
-    // ------------------------------------------------------------------
-    // resolve the cast target for any spell id (used by probe + real cast)
+    // Spell::CheckCast(true) is the silent cast check: no client errors, no
+    // power, cooldown or GCD consumed. It reports NOT_READY during the GCD.
     Unit* CastTargetFor(Player* player, Unit* selectedTarget, uint32 spellId, bool explicitTarget)
     {
         SpellInfo const* spellInfo = sSpellMgr ? sSpellMgr->GetSpellInfo(spellId) : nullptr;
@@ -173,13 +144,8 @@ namespace PrioCast::Server
         return spell.CheckCast(true);
     }
 
-    // if every ACTUAL effect of the spell is immune for the resolved target, the cast is
-    // pure waste (GCD, cooldown, no effect) — skip it exactly as if the core had refused.
-    // This is what stops macros spamming Rend/Rupture/Exorcism/... into targets immune to
-    // the effect's mechanic (boss mechanic-immunity auras), school (Ice Block vs damage)
-    // or effect type. Note: NOT the same as CheckCast — CheckCast does NOT verify target
-    // immunities; this runs before the probe. Creature-type spell restrictions (Exorcism
-    // vs non-undead/demons) are already enforced by the core's CheckTarget via CheckCast.
+    // CheckCast does not verify target immunities, so a fully-immune cast would
+    // burn a GCD for nothing. Creature-type restrictions are the core's job.
     bool TargetFullyImmune(Player* player, Unit* castTarget, SpellInfo const* spellInfo)
     {
         if (!castTarget)
@@ -227,7 +193,7 @@ namespace PrioCast::Server
         }
         if (key.empty())
             return 0;
-        // ObjectMgr has no item-name lookup, so match against the template store.
+        // No item-name lookup exists, so match against the template store.
         // Names are only known when the world database is loaded; without it the
         // named form cannot resolve and stays false rather than matching wrongly.
         if (!sObjectMgr)
@@ -277,18 +243,13 @@ namespace PrioCast::Server
         return 0;
     }
 
-    // Works across core generations: older cores answer Player::HasSpellCooldown,
-    // current AzerothCore routes the query through SpellHistory. This has to be a
-    // template so the unused branch is discarded rather than compiled.
-    // Items key their cooldown by the spell AND the item entry. SpellHistory looks
-    // up the item's template category when given the item, so a spell-only query
-    // misses it and leaves the row looking ready while the core refuses the use.
+    // Cores differ: older ones answer Player::HasSpellCooldown, current ones route
+    // through SpellHistory. Items key a cooldown by spell AND item entry, so both
+    // keys are asked; a spell-only query misses the item's cooldown.
     template <typename PlayerT>
     bool CooldownProbe(PlayerT* player, uint32 spellId, uint32 itemId)
     {
         if constexpr (requires { player->GetSpellHistory()->HasCooldown(spellId, itemId); })
-            // Cores differ on whether an item's cooldown is stored against the
-            // item entry or the spell alone, so both keys have to be asked.
             return player->GetSpellHistory()->HasCooldown(spellId, itemId)
                 || player->GetSpellHistory()->HasCooldown(spellId, 0);
         else if constexpr (requires { player->HasSpellCooldown(spellId); })
@@ -319,9 +280,7 @@ namespace PrioCast::Server
         // result rather than negating it.
         if (player->CanUseItem(item) != EQUIP_ERR_OK)
             return UseItemResult::UseFailed;
-        // Hand the item to the core's own use path: it walks the template's
-        // ON_USE spells, applies the item cooldown and charges, and re-checks
-        // possession and usability against the item itself.
+        // The core's own path applies cooldown, charges and its own checks.
         SpellCastTargets targets;
         if (target)
             targets.SetUnitTarget(target);
@@ -371,11 +330,9 @@ namespace PrioCast::Server
         }
     }
 
-    // ------------------------------------------------------------------
-    // count units of a side within radius (uses the same Grid visitor
-    // machinery the AI uses). Hostile: alive, targetable for attack, no
-    // totems/triggers/critters; friendly: alive, excludes self.
-    // ------------------------------------------------------------------
+    // Counts units of one side within radius.
+// machinery the AI uses). Hostile: alive, targetable for attack, no
+// totems/triggers/critters; friendly: alive, excludes self.
     std::list<Unit*> CollectUnitsInRange(WorldObject const* obj, Unit const* reference, float radius, bool hostile)
     {
         std::list<Unit*> found;
@@ -438,7 +395,7 @@ namespace PrioCast::Server
         if (name.empty()) return nullptr;
         if (ToLower(requester->GetName()) == name) return static_cast<Unit*>(requester);
 
-        // Prefer the online-player index when the match shares the requester's
+        // Prefers the online-player index.
         // map. If it is elsewhere, keep searching the local grid rather than
         // treating an out-of-map player with the same name as a final miss.
         if (Player* namedPlayer = ObjectAccessor::FindPlayerByName(rawName, true))

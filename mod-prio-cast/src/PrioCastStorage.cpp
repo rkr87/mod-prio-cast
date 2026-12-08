@@ -138,7 +138,7 @@ namespace PrioCast::Server
             return result && result->GetRowCount() > 0;
         };
 
-        // Additive upgrade for installs created before item rows were persisted.
+        // Additive upgrade for installs predating item rows.
         // CREATE TABLE IF NOT EXISTS cannot add a column, and without this the
         // parsed insert would fail on every sync after an upgrade. Existing rows
         // keep item_id = 0, which is exactly right for the spell rows they hold.
@@ -343,9 +343,7 @@ namespace PrioCast::Server
         {
             Entry const& entry = parsed.entries[i];
             uint8_t policy = entry.hasNoPowerPolicy ? (entry.noPowerStop ? 2 : 1) : 0;
-            // Item rows have no spell id; their identity lives in item_id, which
-            // the trigger reads back. Dropping it here is what made items vanish
-            // from the parsed table.
+            // Item rows identify themselves by item_id; the trigger reads it back.
             statements.push_back(
                 "INSERT INTO `prio_cast_config_parsed` (`player_guid`, `priority`, `spell_id`, `item_id`, `has_conditions`, `no_power_policy`, `condition_ast`, `targets`) VALUES ("
                 + std::to_string(guid) + ", " + std::to_string(i + 1) + ", "

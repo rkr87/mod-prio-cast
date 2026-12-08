@@ -22,13 +22,8 @@ class SpellInfo;
 
 namespace PrioCast::Server
 {
-    // Wire compatibility is exact-match. Increment this whenever addon/server
-    // command or response formats change incompatibly. For every addon release
-    // that keeps this protocol, update MAX_ADDON_VERSION to advertise the latest.
-    // Protocol 2 adds the "~i<itemId>" row marker, which protocol 1 servers
-    // cannot parse: they read "~i22829" as a spell and reject the row. Older
-    // addons send protocol 1 and are refused here rather than half-understood,
-    // so an outdated server can never silently drop an item row.
+    // Exact-match wire version. Bump on any incompatible change; protocol 2 adds
+    // the "~i<itemId>" row marker, which a protocol 1 server reads as a spell.
     inline constexpr uint32_t PRIOCAST_PROTOCOL_VERSION = 2;
     inline constexpr char PRIOCAST_MODULE_VERSION[] = "1.0.11";
     inline constexpr char MAX_ADDON_VERSION[] = "1.0.6";
@@ -87,7 +82,7 @@ namespace PrioCast::Server
     SpellCastResult ProbeCast(Player* player, Unit* castTarget, uint32_t spellId);
     bool TargetFullyImmune(Player* player, Unit* castTarget, SpellInfo const* spellInfo);
     bool IsCastable(Player* player, Unit* castTarget, uint32_t spellId);
-    // Equipment / item probes used by the isequipped condition and item rows.
+    // Item probes for the isequipped condition and item rows.
     // A worn copy of the item, as opposed to one sitting in a bag. Resolved
     // through GetItemByEntry, since Player has no public IsEquippedItem.
     bool IsEquippedItem(Player* player, uint32_t itemId);
