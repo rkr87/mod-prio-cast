@@ -151,17 +151,12 @@ namespace PrioCast::Server
         { "moonkin", 24858 }, { "shadow", 15473 }, { "tree", 33891 }, { "treeoflife", 33891 },
     };
 
-    // aura name aliases for non-castable auras (lowercased name -> spell id). Extend freely.
+    // Non-castable aura names, lowercased.
     const std::unordered_map<std::string, uint32> AURA_ALIASES = {
         { "sudden death", 29725 },
-        // { "enrage",        12880 },
-        // { "unbridled wrath", 12880 },
     };
 
-
-    // ------------------------------------------------------------------
     // small string helpers
-    // ------------------------------------------------------------------
     std::string ToLower(std::string s)
     {
         for (char& c : s)
@@ -435,9 +430,7 @@ namespace PrioCast::Server
         return ids;
     }
 
-    // ------------------------------------------------------------------
     // evaluation context
-    // ------------------------------------------------------------------
     bool Cmp(CmpOp op, double a, double b)
     {
         switch (op)
@@ -988,10 +981,7 @@ namespace PrioCast::Server
             return withRotationDisabledNotice(value.str(), rotationDisabledFor(measurement));
         }
 
-        // Bare numeric metrics are diagnostic queries, not boolean checks:
-        // `.pc condition power` reports the current display value. Parse the
-        // candidate with a harmless upper-bound comparator to reuse the exact
-        // production tokenizer/field parser without inventing another grammar.
+        // Parsed with a harmless comparator to reuse the production tokenizer.
         bool rawQueryValid = true;
         auto rawQuery = conditionIsBracketed ? std::vector<std::vector<Atom>>()
             : PrioCast::Conditions::ParseGroups("[" + condition + "<=1000000000]", {}, &rawQueryValid);
@@ -1021,9 +1011,7 @@ namespace PrioCast::Server
         return withRotationDisabledNotice(EvalGroups(groups, ctx) ? "true" : "false", disabled);
     }
 
-    // ------------------------------------------------------------------
     // per-player debug + chat echo
-    // ------------------------------------------------------------------
     // best-effort human-readable spell name (empty when the DBC has none);
     // prefers enUS (locale 0 in the WotLK DBC) then any non-empty entry
     std::string SpellNameOf(uint32 id)
@@ -1068,9 +1056,7 @@ namespace PrioCast::Server
         return std::to_string(v);
     }
 
-    // NOTE: debug output is NOT rate-limited — hiding log lines the user asked
-    // for is worse than chat spam. (The 15 evaluations/s flood cap below is a
-    // CPU guard, not a log filter; it never hides anything.)
+    // Debug output is never rate-limited; the flood cap below is a CPU guard.
     std::unordered_map<uint32, std::pair<uint32, uint8>> g_evalRate;
     std::mutex g_evalRateMutex;
     constexpr uint8 EVAL_MAX_PER_WINDOW = 15;
@@ -1084,12 +1070,7 @@ namespace PrioCast::Server
 
 } // namespace PrioCast::Server
 
-// ------------------------------------------------------------------
 // Server configuration lives in PrioCastConfig.cpp.
-
-
-
-// --------------------------------------------------------------------
 // Database persistence and payload storage live in PrioCastStorage.cpp.
 
 
@@ -1136,17 +1117,147 @@ namespace PrioCast::Server
 
 
 
-// --------------------------------------------------------------------
 // command: .pc
-// --------------------------------------------------------------------
 namespace PrioCast::Server
 {
 
 
-// --------------------------------------------------------------------
+// Drops presses beyond EVAL_MAX_PER_WINDOW per second.
+static bool RateLimited(Player* player, EvalContext const& ctx)
+{
+    uint32 key = player->GetGUID().GetCounter();
+    uint32 now = MilliNow();
+    std::lock_guard<std::mutex> lock(g_evalRateMutex);
+    auto& b = g_evalRate[key];
+    if (now - b.first >= 1000) { b.first = now; b.second = 0; }
+    if (++b.second <= EVAL_MAX_PER_WINDOW)
+        return false;
+    DebugMsg(ctx, "evaluation rate-limited (15 evals/s CPU guard); press ignored");
+    return true;
+}
+
+// Attempts one item row. Returns true when a press is spent.
+static bool TryUseItemRow(Player* player, Entry const& e, size_t i, EvalContext const& ctx)
+{
+    if (!IsItemUsableBy(player, e.itemId))
+    {
+        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item not equipped or not in bags, skipped");
+        return false;
+    }
+    uint32 onUse = ItemOnUseSpell(player, e.itemId);
+    if (!onUse)
+    {
+        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item has no on-use effect, skipped");
+        return false;
+    }
+    if (ItemSpellOnCooldown(player, onUse, e.itemId))
+    {
+        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item on cooldown, skipped");
+        return false;
+    }
+    // Probe silently: CastItemUseSpell returns void, so a refusal reaches the
+    // client as an error and an audible voice line.
+    if (sSpellMgr && sSpellMgr->GetSpellInfo(onUse))
+    {
+        SpellCastResult itemProbe = ProbeCast(player, ctx.target, onUse);
+        if (itemProbe != SPELL_CAST_OK)
+        {
+            CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item not usable right now ("
+                + CastResultName(itemProbe) + "), skipped");
+            return false;
+        }
+    }
+    CastMsg(ctx, "PASS -> using item #" + std::to_string(e.itemId));
+    if (UseOwnedItem(player, e.itemId, ctx.target) != UseItemResult::Ok)
+    {
+        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item use failed (" + std::to_string(0) + "), trying next");
+        return false;
+    }
+    return true;
+}
+
+// Attempts one spell row. Returns true when a press is spent.
+static bool TryCastSpellRow(Player* player, Entry const& e, size_t i, EvalContext const& ctx)
+{
+    if (!player->HasSpell(e.spellId))
+    {
+        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": spell not known, skipped");
+        return false;
+    }
+    if (IsNonRotationSpellRow(e.spellId))
+    {
+        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": profession, passive or trigger spell, skipped");
+        return false;
+    }
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(e.spellId);
+    if (!spellInfo)
+    {
+        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": unknown spell id, skipped");
+        return false;
+    }
+    Unit* castTarget = ResolveCastTarget(player, ctx.target, spellInfo, ctx.explicitTarget);
+    SpellCastResult probe = ProbeCast(player, castTarget, e.spellId);
+    if (probe != SPELL_CAST_OK)
+    {
+        if (probe == SPELL_FAILED_NO_POWER)
+        {
+            std::string pol = std::string(" (policy: ") + NoPowerPolicyOrigin(e.hasNoPowerPolicy, 0) + ")";
+            if (ShouldStopOnPower(e.hasNoPowerPolicy, e.noPowerStop, 0))
+            {
+                PolicyDecisionMsg(ctx, EntryLabel(e, i) + ": [!skip] / stop policy applied: not enough power — macro held" + pol);
+                return true;
+            }
+            CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": not enough power — skipping entry" + pol);
+            return false;
+        }
+        CandidateRejectedMsg(ctx, EntryLabel(e, i)
+            + ": not castable right now (" + CastResultName(probe) + ")");
+        return false;
+    }
+    if (TargetFullyImmune(player, castTarget, spellInfo))
+    {
+        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": immune to every effect of this spell — entry skipped");
+        return false;
+    }
+    CastMsg(ctx, "PASS -> casting " + SpellTagOf(e.spellId));
+    SpellCastTargets targets;
+    if (castTarget)
+        targets.SetUnitTarget(castTarget);
+    SpellCastResult result = player->CastSpell(targets, spellInfo, nullptr, TRIGGERED_NONE);
+    if (result != SPELL_CAST_OK)
+    {
+        if (result == SPELL_FAILED_NO_POWER && ShouldStopOnPower(e.hasNoPowerPolicy, e.noPowerStop, 0))
+        {
+            PolicyDecisionMsg(ctx, EntryLabel(e, i) + ": [!skip] / stop policy applied: cast failed with NO_POWER — macro held (policy: "
+                + NoPowerPolicyOrigin(e.hasNoPowerPolicy, 0) + ")");
+            return true;
+        }
+        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": cast failed ("
+            + CastResultName(result) + "), trying next");
+        return false;
+    }
+    return true;
+}
+
+// Resolves the entry's explicit targets; false when one is unresolvable.
+static bool ResolveEntryTargets(Player* player, Entry const& e, size_t i, EvalContext& ctx)
+{
+    for (std::string const& spec : e.targets)
+    {
+        Unit* u = ResolveTargetSpec(player, spec);
+        if (!u)
+        {
+            CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": [@" + spec + "] unresolvable (not set / out of world) — entry skipped");
+            return false;
+        }
+        ctx.target = u;   // multiple specs in one entry: last wins
+    }
+    ctx.explicitTarget = !e.targets.empty();
+    return true;
+}
+
 // evaluation core — shared by the trigger spell path (and the offline
 // harness via a direct call)
-// --------------------------------------------------------------------
 static bool EvaluatePayload(Player* player, uint64 guid)
 {
     EnsurePrioCastConfig();
@@ -1162,22 +1273,10 @@ static bool EvaluatePayload(Player* player, uint64 guid)
     base.target = nullptr;
     base.debugLevel = DebugLevel(player);
 
-    // flood guard: drop evaluations beyond EVAL_MAX_PER_WINDOW per second
-    {
-        uint32 key = player->GetGUID().GetCounter();
-        uint32 now = MilliNow();
-        std::lock_guard<std::mutex> lock(g_evalRateMutex);
-        auto& b = g_evalRate[key];
-        if (now - b.first >= 1000) { b.first = now; b.second = 0; }
-        if (++b.second > EVAL_MAX_PER_WINDOW)
-        {
-            DebugMsg(base, "evaluation rate-limited (15 evals/s CPU guard); press ignored");
-            return true;
-        }
-    }
+    if (RateLimited(player, base))
+        return true;
 
-    // Trigger execution consumes only the validated parsed cache loaded from
-    // prio_cast_config_parsed. Raw wire text is never fetched or parsed here.
+    // Only the validated parsed cache is used; raw wire text is never parsed here.
     auto parsed = GetStoredParsedPayload(guid);
     if (!parsed || parsed->entries.empty())
     {
@@ -1186,167 +1285,40 @@ static bool EvaluatePayload(Player* player, uint64 guid)
     }
     std::vector<Entry> const& entries = parsed->entries;
 
-    Unit* target = player->GetSelectedUnit();
-    base.target = target;
+    base.target = player->GetSelectedUnit();
 
-        if (IsOwnCastInFlight(player))
-        {
-            DebugMsg(base, "a spell is casting or channeling — letting it finish; macro held");
-            return true;
-        }
-
-        DebugMsg(base, "------------ press ------------");
-
-        for (size_t i = 0; i < entries.size(); ++i)
-        {
-            Entry const& e = entries[i];
-            EvalContext ctx = base;
-            ctx.spellId = e.spellId;
-
-            // Explicit targets were validated and extracted at sync/preload.
-            {
-                std::vector<std::string> const& specs = e.targets;
-                if (!specs.empty())
-                {
-                    ctx.explicitTarget = true;
-                    Unit* override_ = nullptr;
-                    bool ok = true;
-                    for (std::string const& spec : specs)
-                    {
-                        Unit* u = ResolveTargetSpec(player, spec);
-                        if (!u)
-                        {
-                            CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": [@" + spec + "] unresolvable (not set / out of world) — entry skipped");
-                            ok = false;
-                            break;
-                        }
-                        override_ = u;   // multiple specs in one entry: last wins
-                    }
-                    if (!ok)
-                        continue;
-                    ctx.target = override_;
-                }
-            }
-
-            auto const& groups = e.groups;
-            // Empty conditions pass; a non-empty but invalid/disabled AST fails closed.
-            bool pass = !e.hasConditions ? true : (!groups.empty() && EvalGroups(groups, ctx));
-
-            if (!pass)
-            {
-                DebugMsg(ctx, EntryLabel(i + 1, e.spellId) + ": conditions not met");
-                continue;
-            }
-            if (e.isItem)
-            {
-                // Items are validated by possession/equipped state, never by
-                // casting the on-use spell directly: that would bypass the
-                // "do you own it" check the core applies to item use.
-                if (!IsItemUsableBy(player, e.itemId))
-                {
-                    CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item not equipped or not in bags, skipped");
-                    continue;
-                }
-                uint32 onUse = ItemOnUseSpell(player, e.itemId);
-                if (!onUse)
-                {
-                    CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item has no on-use effect, skipped");
-                    continue;
-                }
-                // Item cooldowns are keyed by the item as well as the spell.
-                if (ItemSpellOnCooldown(player, onUse, e.itemId))
-                {
-                    CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item on cooldown, skipped");
-                    continue;
-                }
-                if (sSpellMgr && sSpellMgr->GetSpellInfo(onUse))
-                {
-                    SpellCastResult itemProbe = ProbeCast(player, ctx.target, onUse);
-                    if (itemProbe != SPELL_CAST_OK)
-                    {
-                        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item not usable right now ("
-                            + CastResultName(itemProbe) + "), skipped");
-                        continue;
-                    }
-                }
-                CastMsg(ctx, "PASS -> using item #" + std::to_string(e.itemId));
-                UseItemResult used = UseOwnedItem(player, e.itemId, ctx.target);
-                if (used != UseItemResult::Ok)
-                {
-                    CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item use failed (" + UseItemResultName(used) + "), trying next");
-                    continue;
-                }
-                return true;
-            }
-            if (!player->HasSpell(e.spellId))
-            {
-                CandidateRejectedMsg(ctx, EntryLabel(i + 1, e.spellId) + ": spell not known, skipped");
-                continue;
-            }
-            // Rotations stored before the filter existed can still hold one of these.
-            if (IsNonRotationSpellRow(e.spellId))
-            {
-                CandidateRejectedMsg(ctx, EntryLabel(i + 1, e.spellId) + ": profession, passive or trigger spell, skipped");
-                continue;
-            }
-
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(e.spellId);
-            if (!spellInfo)
-            {
-                CandidateRejectedMsg(ctx, EntryLabel(i + 1, e.spellId) + ": unknown spell id, skipped");
-                continue;
-            }
-            Unit* castTarget = ResolveCastTarget(player, ctx.target, spellInfo, ctx.explicitTarget);
-            // Silent probe: exactly what the core validates on a real cast.
-            // No error text is sent to the client and nothing is consumed.
-            SpellCastResult probe = ProbeCast(player, castTarget, e.spellId);
-            if (probe != SPELL_CAST_OK)
-            {
-                if (probe == SPELL_FAILED_NO_POWER)
-                {
-                    std::string pol = std::string(" (policy: ") + NoPowerPolicyOrigin(e.hasNoPowerPolicy, 0) + ")";
-                    if (ShouldStopOnPower(e.hasNoPowerPolicy, e.noPowerStop, 0))
-                    {
-                        PolicyDecisionMsg(ctx, EntryLabel(i + 1, e.spellId) + ": [!skip] / stop policy applied: not enough power — macro held" + pol);
-                        return true;
-                    }
-                    CandidateRejectedMsg(ctx, EntryLabel(i + 1, e.spellId) + ": not enough power — skipping entry" + pol);
-                    continue;
-                }
-                CandidateRejectedMsg(ctx, EntryLabel(i + 1, e.spellId)
-                    + ": not castable right now (" + CastResultName(probe) + ")");
-                continue;
-            }
-            if (TargetFullyImmune(player, castTarget, spellInfo))
-            {
-                CandidateRejectedMsg(ctx, EntryLabel(i + 1, e.spellId) + ": immune to every effect of this spell — entry skipped");
-                continue;
-            }
-
-            CastMsg(ctx, "PASS -> casting " + SpellTagOf(e.spellId));
-            SpellCastTargets targets;
-            if (castTarget)
-                targets.SetUnitTarget(castTarget);
-            SpellCastResult result = player->CastSpell(targets, spellInfo, nullptr, TRIGGERED_NONE);
-            if (result != SPELL_CAST_OK)
-            {
-                if (result == SPELL_FAILED_NO_POWER && ShouldStopOnPower(e.hasNoPowerPolicy, e.noPowerStop, 0))
-                {
-                    PolicyDecisionMsg(ctx, EntryLabel(i + 1, e.spellId) + ": [!skip] / stop policy applied: cast failed with NO_POWER — macro held (policy: "
-                        + NoPowerPolicyOrigin(e.hasNoPowerPolicy, 0) + ")");
-                    return true;
-                }
-                CandidateRejectedMsg(ctx, EntryLabel(i + 1, e.spellId) + ": cast failed ("
-                    + CastResultName(result) + "), trying next");
-                continue;
-            }
-            return true;
-        }
-
-        DebugMsg(base, "no entry passed; nothing cast");
+    if (IsOwnCastInFlight(player))
+    {
+        DebugMsg(base, "a spell is casting or channeling — letting it finish; macro held");
         return true;
-}
+    }
 
+    DebugMsg(base, "------------ press ------------");
+
+    for (size_t i = 0; i < entries.size(); ++i)
+    {
+        Entry const& e = entries[i];
+        EvalContext ctx = base;
+        ctx.spellId = e.spellId;
+
+        if (!ResolveEntryTargets(player, e, i, ctx))
+            continue;
+
+        // Empty conditions pass; a non-empty but invalid/disabled AST fails closed.
+        bool pass = !e.hasConditions || (!e.groups.empty() && EvalGroups(e.groups, ctx));
+        if (!pass)
+        {
+            DebugMsg(ctx, EntryLabel(e, i) + ": conditions not met");
+            continue;
+        }
+
+        if (e.isItem ? TryUseItemRow(player, e, i, ctx) : TryCastSpellRow(player, e, i, ctx))
+            return true;
+    }
+
+    DebugMsg(base, "no entry passed; nothing cast");
+    return true;
+}
 
 // config (re)load hook: fires on startup and on `.reload config`
 void EvaluateStoredPayload(Player* player)
