@@ -241,18 +241,14 @@ function BuildRotationPage(rotationPage)
 			local rowData = rows[index]
 			local warning = GetServerDisabledRuleWarning(rowData)
 			local invalid = GetInvalidConditionWarning(rowData)
-			-- A missing focus breaks the row whatever else is wrong with it, so this
-			-- must not be gated on the row being enabled: an unlearnt spell forces the
-			-- row disabled, and hiding the purple behind the orange told the player
-			-- there was nothing else to fix.
+			-- Never gated on the row being enabled: an unlearnt spell forces the row
+			-- disabled, and its focus warning must still be reported.
 			local missingFocus = rowData and RowReferencesFocus(rowData) and not FocusUnitAvailable()
 			if row._pcRefreshEnabledVisual then row._pcRefreshEnabledVisual() end
 			local conditionUsesFocus = ConditionReferencesFocus and ConditionReferencesFocus(rowData and rowData.conditions)
 			local targetUsesFocus = TrimLowerText(rowData and rowData.target or "") == "focus"
 			SetInvalidConditionBorder(row._pcCondition, invalid.any)
 			SetServerRuleWarningBorder(row._pcCondition, #warning.conditions > 0 or warning.conditionTarget)
-			-- Purple wins over orange: a missing focus stops the row working, while
-			-- an unlearnt spell or server rule only annotates it.
 			SetFocusWarningBorder(row._pcCondition, missingFocus and conditionUsesFocus)
 			SetServerRuleWarningBorder(row._pcTargetButton, warning.target)
 			SetFocusWarningBorder(row._pcTargetButton, missingFocus and targetUsesFocus)

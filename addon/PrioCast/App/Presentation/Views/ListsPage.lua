@@ -146,9 +146,6 @@ function BuildListsPage(listPage)
 				local savedRowsForFocus = type(savedRows) == "table" and savedRows or {}
 				local invalidConditionWarning = AnalyseInvalidConditionRows(savedRowsForFocus)
 				local missingFocus = not FocusUnitAvailable() and RotationReferencesFocus(savedRowsForFocus)
-				-- Precedence matters: red (invalid) beats purple (missing focus) beats
-				-- orange (unlearnt spell, missing item, server rule). The list border
-				-- shows the most severe reason the list will not behave as written.
 				local unlearnt = AnalyseUnlearntRows(savedRowsForFocus)
 				local missingItems = AnalyseMissingItemRows(savedRowsForFocus).any
 				SetInvalidConditionBorder(card, invalidConditionWarning.any)
