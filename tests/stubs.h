@@ -588,10 +588,16 @@ public:
     // Item on-use casts are tracked separately from spell casts so tests can
     // assert the module used the item rather than casting its spell directly.
     std::unordered_map<uint32, uint32> itemUseCasts;
+    // Items the core would refuse to use, sending the client an error.
+    std::unordered_set<uint32> itemUseError;
     InventoryResult CanUseItem(Item*, bool = true) const { return EQUIP_ERR_OK; }
     // Mirrors Player::CastItemUseSpell: fires the template's ON_USE spells.
+    // The core also reports a refusal to the client, which is what the player
+    // hears as the "cannot use that yet" voice line.
+    std::vector<uint32> itemErrorsShown;
     void CastItemUseSpell(Item* item, SpellCastTargets const&, uint8 = 0, uint32 = 0) {
         if (!item) return;
+        if (itemUseError.count(item->GetEntry())) { itemErrorsShown.push_back(item->GetEntry()); return; }
         ItemTemplate const* proto = item->GetTemplate();
         if (!proto) return;
         bool fired = false;

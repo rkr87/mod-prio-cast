@@ -104,6 +104,9 @@ static void resetPlayer(Player& p) {
     p.hostile = false; p.pvpFlag = false;
     p.known = {5308, 12294, 34428, 7384, 13655, 20662, 2457, 9999, 7777, 8888, 47322};
     p.onCd.clear();
+    p.onCdByItem.clear();
+    p.itemUseError.clear();
+    p.itemErrorsShown.clear();
     p.pet = nullptr; p.items.clear(); p.equipped.clear(); p.itemUseCasts.clear();
     p.unitState = 0; p.moving = false; p.comboPoints = 0; p.comboTarget = nullptr; p.victim = nullptr; p.map = nullptr;
     p.currentSpell = nullptr; p.channeledSpell = nullptr;
@@ -2910,6 +2913,29 @@ int main()
         press(h, player, "~i6948|~5308");
         check("an item cooldown keyed by the item is not retried forever",
               player.itemUseCasts.empty() && g_casts.size() == 1 && g_casts[0] == 5308);
+
+        // An item the core would refuse must not be handed to it: the core sends
+        // the client an error, which the player hears as the "cannot use that
+        // yet" voice line. Probe silently first, exactly as spell rows do.
+        resetWorld(); resetPlayer(player);
+        player.equipped[13] = 6948;
+        player.itemUseError.insert(6948);
+        // The on-use spell must exist in the store for the probe to have an
+        // opinion; a spell the store never heard of is not a refusal.
+        g_spellInfos[8690].Id = 8690;
+        g_probe[8690] = SPELL_FAILED_NOT_READY;
+        press(h, player, "~i6948|~5308");
+        check("an item the core would refuse never reaches the item-use path",
+              player.itemErrorsShown.empty() && player.itemUseCasts.empty());
+        check("a refused item falls through to the next row",
+              g_casts.size() == 1 && g_casts[0] == 5308);
+
+        // A usable item is still probed clear and used as before.
+        resetWorld(); resetPlayer(player);
+        player.equipped[13] = 6948;
+        press(h, player, "~i6948|~5308");
+        check("an item that probes clean is still used",
+              player.itemUseCasts[6948] == 1 && g_casts.empty());
 
         // The same cooldown must not block a different item.
         resetWorld(); resetPlayer(player);
