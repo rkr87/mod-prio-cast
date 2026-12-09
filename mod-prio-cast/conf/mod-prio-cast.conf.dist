@@ -12,14 +12,17 @@ PrioCast.Enabled = 1
 
 # Item used by the generated addon macro to activate the rotation. The item path
 # is the only activation the client never validates against caster auras, so it
-# works while stunned, feared, confused, silenced or pacified. Requires the
-# item_template row in data/sql/db-world/priocast_trigger_item.sql.
+# works while stunned, feared, confused, silenced or pacified.
+# The module creates the item itself at startup; no SQL import is required. If
+# item_template already has this entry, that row is used instead and the module
+# only binds its script to it.
 # Default: 60010
 PrioCast.TriggerItemId = 60010
 
 # Spell held on the trigger item so the client sends the use packet. It never
-# executes: the module intercepts item use before the core casts anything, so
-# its attributes and effects are irrelevant.
+# executes: the module intercepts item use before the core casts anything. The
+# module adds the loss-of-control exemptions to this spell because the client
+# decides item usability from the item's on-use spell.
 # Default: 47322
 PrioCast.TriggerCarrierSpellId = 47322
 
