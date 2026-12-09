@@ -35,6 +35,7 @@ local function resetValues()
 	status.triggerItemName = nil
 	status.triggerItemAutoGrant = nil
 	status.triggerItemHeld = nil
+	status.triggerCarrierSpellId = nil
 	status.protocolCompatible = nil
 end
 
@@ -47,7 +48,7 @@ resetValues()
 function ApplyServerStatusSnapshot(snapshot)
 	if type(snapshot) ~= "table" then return end
 	if snapshot.reset == true then resetValues() end
-	for _, field in ipairs({ "maxEntries", "protocolVersion", "moduleVersion", "maxAddonVersion", "triggerItemId", "triggerItemName", "triggerItemAutoGrant", "triggerItemHeld", "maxLogLevel", "hasRotation", "debugAvailable" }) do
+	for _, field in ipairs({ "maxEntries", "protocolVersion", "moduleVersion", "maxAddonVersion", "triggerItemId", "triggerItemName", "triggerItemAutoGrant", "triggerItemHeld", "triggerCarrierSpellId", "maxLogLevel", "hasRotation", "debugAvailable" }) do
 		if snapshot[field] ~= nil then status[field] = snapshot[field] end
 	end
 	if type(snapshot.disabledConditions) == "table" then status.disabledConditions = copySet(snapshot.disabledConditions) end

@@ -30,6 +30,7 @@ ApplicationPorts.lists = {
 ApplicationPorts.rotationDraft = { persist = PersistRotationDraft }
 ApplicationPorts.triggerMacro = {
 	configureItem = ConfigureTriggerItem,
+	setCarrierSpell = function(id) TRIGGER_CARRIER_SPELL_ID = tonumber(id) end,
 	isKnown = IsConfiguredTriggerItemHeld,
 	ensureDefault = EnsureDefaultMacro,
 	applyDefault = ApplyDefaultMacro,

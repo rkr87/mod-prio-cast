@@ -4,12 +4,12 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
-TRIGGER_SPELL_ID = nil
-TRIGGER_SPELL_NAME = nil
 TRIGGER_ITEM_ID = nil
 TRIGGER_ITEM_NAME = nil
 TRIGGER_ITEM_AUTO_GRANT = nil
 TRIGGER_MACRO_COMMAND = nil
+-- The carrier spell rides on the trigger item; it is never castable as a row.
+TRIGGER_CARRIER_SPELL_ID = nil
 TRIGGER_MACRO_TEXT = nil
 macroUpdatePending = nil
 
@@ -36,49 +36,16 @@ function ConfigureTriggerItem(itemId, itemName, autoGrant)
 	return true
 end
 
-function ConfigureTriggerSpell(spellId)
-	local id = tonumber(spellId)
-	if not id or id <= 0 or id ~= math.floor(id) then return false, "invalid trigger spell ID" end
-	if not WoWSpellAPI.getSpellInfo then return false, "client spell information is unavailable" end
-	local ok, spellInfo = pcall(WoWSpellAPI.getSpellInfo, id)
-	local localisedName = ok and type(spellInfo) == "table" and spellInfo.name
-	if not ok or type(localisedName) ~= "string" or localisedName == "" then
-		return false, "trigger spell is unavailable in the client spell database"
-	end
-	TRIGGER_SPELL_ID, TRIGGER_SPELL_NAME = id, localisedName
-	TRIGGER_MACRO_COMMAND = "/cast " .. localisedName
-	TRIGGER_MACRO_TEXT = TRIGGER_MACRO_COMMAND
-	return true
-end
-
-function MacroSpellName()
-	return TRIGGER_SPELL_NAME
-end
-
-function IsConfiguredTriggerSpellKnown()
-	local id = tonumber(TRIGGER_SPELL_ID)
-	if not id or id <= 0 then return false end
-	if WoWSpellAPI.isSpellKnown then
-		local ok, known = pcall(WoWSpellAPI.isSpellKnown, id)
-		if ok and type(known) == "boolean" then return known end
-	end
-	if WoWSpellAPI.isPlayerSpell then
-		local ok, known = pcall(WoWSpellAPI.isPlayerSpell, id)
-		if ok and type(known) == "boolean" then return known end
-	end
-	return Spellbook:IsKnown("#" .. tostring(id))
-end
-
 -- The server grants the item on login and recreates it during a sync when
 -- auto-grant is on, so a missing item is not the client's to refuse then.
 function IsConfiguredTriggerItemHeld()
 	local id = tonumber(TRIGGER_ITEM_ID)
 	if not id then return false end
-	if TRIGGER_ITEM_AUTO_GRANT == true and (WoWItemAPI and WoWItemAPI.isCarried) and not WoWItemAPI.isCarried(id) then
-		return true   -- the server will supply it
+	if WoWItemAPI and WoWItemAPI.isCarried then
+		local carried = WoWItemAPI.isCarried(id)
+		if carried then return true end
 	end
-	if WoWItemAPI and WoWItemAPI.isCarried then return WoWItemAPI.isCarried(id) end
-	return false
+	return TRIGGER_ITEM_AUTO_GRANT == true   -- the server will supply it
 end
 
 function MacroBody(prefix, suffix)
@@ -174,9 +141,5 @@ ApplyQueuedMacroUpdate = function()
 	if not macroUpdatePending or (WoWMacroAPI.inCombatLockdown and WoWMacroAPI.inCombatLockdown()) then return true end
 	local update = macroUpdatePending; macroUpdatePending = nil
 	return WriteCharacterMacro(update.icon, update.prefix, update.suffix, update.create)
-end
-if testHooks then
-	testHooks.configureTriggerSpell = ConfigureTriggerSpell
-	testHooks.configureTriggerItem = ConfigureTriggerItem
 end
 

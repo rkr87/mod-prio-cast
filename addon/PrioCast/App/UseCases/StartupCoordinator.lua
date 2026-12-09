@@ -56,7 +56,7 @@ SubscribePrioCastEvent("server/rotation-payload-received", function(payload)
 	if type(payload) == "table" then ImportServerRotation(payload.name, payload.payload) end
 end)
 SubscribePrioCastEvent("server/details-configuration-received", function(details)
-	ConfigureConfiguredTriggerItem(details and details.triggerItemId, details and details.triggerItemName, details and details.triggerItemAutoGrant)
+	ConfigureConfiguredTriggerItem(details and details.triggerItemId, details and details.triggerItemName, details and details.triggerItemAutoGrant, details and details.triggerCarrierSpellId)
 	NotifyPresentation("refresh-row-availability")
 	NotifyAddonUpdateAvailable(details and details.maxAddonVersion)
 	if NotifyServerDisabledRules then NotifyServerDisabledRules() end

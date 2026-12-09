@@ -114,7 +114,7 @@ function HandleServerChatMessage(_, _, msg)
 			serverDetailsTransfer, serverDetailsResult = nil, nil
 			return true
 		end
-		PublishPrioCastEvent("server/details-configuration-received", { triggerItemId = reportedStatus.triggerItemId, triggerItemName = reportedStatus.triggerItemName, triggerItemAutoGrant = reportedStatus.triggerItemAutoGrant, triggerItemHeld = reportedStatus.triggerItemHeld, maxAddonVersion = reportedStatus.maxAddonVersion })
+		PublishPrioCastEvent("server/details-configuration-received", { triggerItemId = reportedStatus.triggerItemId, triggerItemName = reportedStatus.triggerItemName, triggerItemAutoGrant = reportedStatus.triggerItemAutoGrant, triggerItemHeld = reportedStatus.triggerItemHeld, triggerCarrierSpellId = reportedStatus.triggerCarrierSpellId, maxAddonVersion = reportedStatus.maxAddonVersion })
 		PublishPrioCastEvent("server/rotation-rules-changed")
 		PublishPrioCastEvent("server/debug-access-changed")
 		local result = serverDetailsResult

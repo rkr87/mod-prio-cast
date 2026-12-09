@@ -22,7 +22,8 @@ function SaveListMacroSettings(name, settings)
 	NotifySavedListsChanged()
 	return true
 end
-function ConfigureConfiguredTriggerItem(itemId, itemName, autoGrant)
+function ConfigureConfiguredTriggerItem(itemId, itemName, autoGrant, carrierSpellId)
+	if carrierSpellId then ApplicationPorts.triggerMacro.setCarrierSpell(carrierSpellId) end
 	local ok, reason = ApplicationPorts.triggerMacro.configureItem(itemId, itemName, autoGrant)
 	if not ok then PublishApplicationNotice("error", "UI_TRIGGER_SPELL_UNAVAILABLE", { spell_id = tostring(itemId or "unknown"), reason = tostring(reason or "") }) end
 	return ok, reason

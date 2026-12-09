@@ -16,6 +16,7 @@ SERVER_RESPONSE_MODELS = {
 		{ field = "moduleVersion", pattern = "^module%-version:%s*([%w%._%-]+)$", type = "release" },
 		{ field = "triggerItemId", pattern = "^trigger%-item%-id:%s*(%d+)$", type = "integer", minimum = 1, maximum = 4294967295 },
 		{ field = "triggerItemName", pattern = "^trigger%-item%-name:%s*(.+)$", type = "string", maximum = 64 },
+		{ field = "triggerCarrierSpellId", pattern = "^trigger%-carrier%-spell%-id:%s*(%d+)", type = "integer", minimum = 1, maximum = 4294967295 },
 		{ field = "triggerItemAutoGrant", pattern = "^trigger%-carrier%-spell%-id:.*auto%-grant=(%d)", type = "integer", minimum = 0, maximum = 1 },
 		{ field = "triggerItemHeld", pattern = "^trigger%-carrier%-spell%-id:.*held=(%a+)", type = "enum", values = { yes = true, no = true } },
 		{ field = "maxEntries", pattern = "^max%-entries:%s*(%d+)$", type = "integer", minimum = 1, maximum = 32 },
