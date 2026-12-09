@@ -18,8 +18,9 @@ namespace PrioCast::Server
     // Localised item name from item_template, or empty when the template is missing.
     std::string GetTriggerItemName();
 
-    // Boot-time check that the item exists and has PrioCastItemScript bound.
-    void ValidateTriggerItemConfig();
+    // Registers the trigger item in memory so no SQL import is required.
+    // Returns false when the item cannot be registered.
+    bool RegisterTriggerItem();
 
     // Sync gate: the player must hold the trigger item. Grants it when auto-grant is
     // enabled; otherwise reports the requirement to the player and returns false.

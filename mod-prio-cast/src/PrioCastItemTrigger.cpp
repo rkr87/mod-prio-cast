@@ -9,6 +9,9 @@
 #include "Player.h"
 #include "ObjectAccessor.h"
 #include "Duration.h"
+#include "SpellMgr.h"
+#include "SpellInfo.h"
+#include "SharedDefines.h"
 
 namespace PrioCast::Server
 {
@@ -36,23 +39,111 @@ namespace PrioCast::Server
         return itemId && configured && itemId == configured;
     }
 
-    // Startup self-check: a missing row or a script not bound by name both fail
-    // silently in game, so say which one it is once, at boot.
-    void ValidateTriggerItemConfig()
+    namespace
+    {
+        constexpr uint32 TRIGGER_ITEM_DISPLAY_ID = 6333;   // INV_Misc_Book_08, replaced client-side
+        constexpr uint32 ITEM_CLASS_MISC = 15;
+    }
+
+    // Builds the template the module registers itself, so no SQL import is needed.
+    // Only what the use path and the client packet actually read is set; the rest
+    // keeps ItemTemplate's zero defaults.
+    void FillTriggerItemTemplate(ItemTemplate& proto, uint32 itemId, uint32 carrierSpellId, uint32 scriptId)
+    {
+        proto = ItemTemplate{};
+        proto.ItemId = itemId;
+        proto.Class = ITEM_CLASS_MISC;
+        proto.SubClass = 0;
+        proto.SoundOverrideSubclass = -1;
+        proto.Name1 = "PrioCast Rotation";
+        proto.DisplayInfoID = TRIGGER_ITEM_DISPLAY_ID;
+        proto.Quality = 1;
+        proto.BuyCount = 1;
+        proto.BuyPrice = 0;
+        proto.InventoryType = 0;            // INVTYPE_NON_EQUIP: usable straight from bags
+        proto.AllowableClass = 0xFFFFFFFF;  // any class
+        proto.AllowableRace = 0xFFFFFFFF;   // any race
+        proto.ItemLevel = 1;
+        proto.RequiredLevel = 0;
+        proto.MaxCount = 0;
+        proto.Stackable = 1;                // one per player; auto-grant never duplicates
+        proto.Bonding = BIND_WHEN_PICKED_UP;   // soulbound, so it cannot be traded away
+        proto.Description = "Use to run your saved rotation.";
+        proto.ScriptId = scriptId;
+        // The carrier spell gives the client something concrete to send. It never
+        // executes: OnUse swallows the cast before CastItemUseSpell runs.
+        proto.Spells[0].SpellId = static_cast<int32>(carrierSpellId);
+        proto.Spells[0].SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
+        proto.Spells[0].SpellCharges = 0;
+        proto.Spells[0].SpellCooldown = -1;
+        proto.Spells[0].SpellCategory = 0;
+        proto.Spells[0].SpellCategoryCooldown = -1;
+    }
+
+    // The client decides whether an item may be used by reading the item's on-use
+    // spell, so the carrier gets the loss-of-control exemptions. Nothing else about
+    // the spell matters: OnUse swallows the cast, so it never executes.
+    void MakeCarrierUsableUnderCc(uint32 carrierSpellId)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(carrierSpellId);
+        if (!info)
+        {
+            LOG_ERROR("server.loading", "PrioCast: carrier spell {} is missing from Spell.dbc; the trigger item will be unusable while feared", carrierSpellId);
+            return;
+        }
+        SpellInfo* mutableInfo = const_cast<SpellInfo*>(info);
+        mutableInfo->AttributesEx5 |= SPELL_ATTR5_ALLOW_WHILE_STUNNED | SPELL_ATTR5_ALLOW_WHILE_FLEEING | SPELL_ATTR5_ALLOW_WHILE_CONFUSED;
+    }
+
+    // Registers the trigger item in memory at startup, following the configured
+    // entry. An operator-supplied item_template row wins, so a server that already
+    // shipped the row keeps full control of the item's look and text.
+    bool RegisterTriggerItem()
     {
         uint32 const itemId = g_triggerItemId.load(std::memory_order_relaxed);
         if (!itemId)
-            return;
-        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
-        if (!proto)
         {
-            LOG_ERROR("server.loading", "PrioCast: trigger item {} is not in item_template; import data/sql/db-world/priocast_trigger_item.sql into the world database and restart", itemId);
-            return;
+            LOG_WARN("server.loading", "PrioCast: TriggerItemId is 0; rotations cannot be triggered");
+            return false;
         }
-        if (!proto->ScriptId)
-            LOG_ERROR("server.loading", "PrioCast: trigger item {} has no ScriptName set to PrioCastItemScript; presses will do nothing", itemId);
-        else
-            LOG_INFO("server.loading", "PrioCast: trigger item {} ({}) is ready", itemId, GetTriggerItemName());
+
+        uint32 const scriptId = sObjectMgr->GetScriptId("PrioCastItemScript");
+        if (!scriptId)
+        {
+            LOG_ERROR("server.loading", "PrioCast: script name PrioCastItemScript is unregistered; the trigger item cannot fire");
+            return false;
+        }
+
+        ItemTemplateContainer* store = const_cast<ItemTemplateContainer*>(sObjectMgr->GetItemTemplateStore());
+        auto it = store->find(itemId);
+        if (it != store->end() && it->second.ItemId == itemId && !it->second.Name1.empty())
+        {
+            // Operator-owned row: only make sure the script is bound.
+            if (it->second.ScriptId != scriptId)
+            {
+                it->second.ScriptId = scriptId;
+                LOG_INFO("server.loading", "PrioCast: bound PrioCastItemScript to existing trigger item {}", itemId);
+            }
+            if (it->second.Spells[0].SpellId > 0)
+                MakeCarrierUsableUnderCc(static_cast<uint32>(it->second.Spells[0].SpellId));
+            return true;
+        }
+
+        uint32 const carrierSpellId = g_triggerCarrierSpellId.load(std::memory_order_relaxed);
+        ItemTemplate& proto = (*store)[itemId];
+        FillTriggerItemTemplate(proto, itemId, carrierSpellId, scriptId);
+        MakeCarrierUsableUnderCc(carrierSpellId);
+
+        // The core resolves item entries through a vector indexed by entry, not the
+        // map, so both stores have to hold the template or AddItem cannot find it.
+        auto* fast = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+        if (fast->size() <= itemId)
+            fast->resize(itemId + 1, nullptr);
+        (*fast)[itemId] = &proto;
+
+        LOG_INFO("server.loading", "PrioCast: registered trigger item {} ({}), carrier spell {}",
+            itemId, proto.Name1, proto.Spells[0].SpellId);
+        return true;
     }
 
     bool GrantTriggerItem(Player* player)
@@ -66,7 +157,7 @@ namespace PrioCast::Server
             return false;
 
         // A missing item template makes AddItem log and drop the grant; fail loudly instead.
-        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);   // reads the fast store
         if (!proto)
         {
             LOG_ERROR("server.loading", "PrioCast: trigger item {} has no item_template row; cannot grant it", itemId);
@@ -90,12 +181,14 @@ namespace PrioCast::Server
 
     std::string GetTriggerItemName()
     {
-        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(g_triggerItemId.load(std::memory_order_relaxed));
-        if (!proto)
+        // Read the store directly: GetItemTemplate only sees rows the DB loader added.
+        ItemTemplateContainer const* store = sObjectMgr->GetItemTemplateStore();
+        auto it = store->find(g_triggerItemId.load(std::memory_order_relaxed));
+        if (it == store->end())
             return {};
         // AzerothCore renamed the display name to Name1; accept either spelling.
-        if constexpr (requires { proto->Name1; })
-            return proto->Name1;
+        if constexpr (requires { it->second.Name1; })
+            return it->second.Name1;
         else
             return std::string{};
     }

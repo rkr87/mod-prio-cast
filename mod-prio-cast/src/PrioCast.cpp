@@ -1350,7 +1350,7 @@ public:
     void OnStartup() override
     {
         EnsurePrioCastConfig();
-        ValidateTriggerItemConfig();
+        RegisterTriggerItem();
         if (DbEnsureSchema() && DbCheckRotationCompatibility())
             DbPreload();
         else
