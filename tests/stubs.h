@@ -42,6 +42,12 @@ constexpr uint32 SPELL_EFFECT_DISPEL = 38;
 typedef std::list<std::pair<class Aura*, uint8>> DispelChargesList;
 #define UNIT_STATE_STUNNED 0x00100000
 #define UNIT_STATE_ROOT 0x00000400
+// SpellAttr5 loss-of-control bits (mirrors SharedDefines.h).
+constexpr uint32 SPELL_ATTR5_ALLOW_WHILE_STUNNED = 0x00000008;
+constexpr uint32 SPELL_ATTR5_ALLOW_WHILE_FLEEING = 0x00020000;
+constexpr uint32 SPELL_ATTR5_ALLOW_WHILE_CONFUSED = 0x00040000;
+// SpellAttr6 caster-aura exemption (mirrors SharedDefines.h).
+constexpr uint32 SPELL_ATTR6_NOT_AN_ATTACK = 0x00000004;
 #define MECHANIC_DISORIENTED 2
 #define MECHANIC_DISARM 3
 #define MECHANIC_FEAR 5
@@ -157,6 +163,8 @@ public:
     uint32 PowerType = 1;   // POWER_RAGE
     uint32 ManaCost = 0;
     uint32 SchoolMask = 2;
+    uint32 AttributesEx5 = 0;
+    uint32 AttributesEx6 = 0;
     uint32 DispelMask = 0;
     uint32 GetDispelMask() const { return DispelMask; }
     static uint32 GetDispelMask(DispelType type) { return 1u << static_cast<uint32>(type); }
@@ -211,6 +219,8 @@ struct _Spell
 struct ItemTemplate {
     uint32 ItemId = 0;
     std::string Name1;   // the real header calls it Name1
+    uint32 Class = 15;   // ITEM_CLASS_MISC by default
+    uint32 ScriptId = 1; // mirrors item_template.ScriptName; 0 means no script bound
     _Spell Spells[MAX_ITEM_PROTO_SPELLS];
 };
 
@@ -562,6 +572,13 @@ public:
     bool HasItemCount(uint32 item, uint32 count = 1, bool = false) const {
         return GetItemCount(item) >= count;
     }
+    // Mirrors Player::AddItem: refuses when the template is unknown, otherwise
+    // puts the stack in bags. Returns nullptr on refusal.
+    Item* AddItem(uint32 itemId, uint32 count) {
+        if (!sObjectMgr->GetItemTemplate(itemId)) return nullptr;
+        items[itemId] += count;
+        return ownedItem(itemId);
+    }
     // The core finds a worn or carried item the same way and lets IsEquipped decide.
     Item* GetItemByEntry(uint32 entry) const {
         auto owned = ownedItem(entry);
@@ -590,7 +607,12 @@ public:
     std::unordered_map<uint32, uint32> itemUseCasts;
     // Items the core would refuse to use, sending the client an error.
     std::unordered_set<uint32> itemUseError;
-    InventoryResult CanUseItem(Item*, bool = true) const { return EQUIP_ERR_OK; }
+    // Items the core reports as unusable (equip/state refusal), keyed by entry.
+    std::unordered_set<uint32> itemCannotUse;
+    InventoryResult CanUseItem(Item* item, bool = true) const {
+        if (item && itemCannotUse.count(item->GetEntry())) return EQUIP_ERR_CANT_CARRY_MORE;
+        return EQUIP_ERR_OK;
+    }
     // Mirrors Player::CastItemUseSpell: fires the template's ON_USE spells.
     // The core also reports a refusal to the client, which is what the player
     // hears as the "cannot use that yet" voice line.

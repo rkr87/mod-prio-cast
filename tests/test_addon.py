@@ -474,9 +474,9 @@ end
 
 -- items and vanity companions
 __equippedItems = { [13] = 6948, [2] = 42643 }
-__bagItems = { [0] = { [1] = 5512, [2] = 5512, [3] = 40483, [4] = 5513, [5] = 6948 } }
+__bagItems = { [0] = { [1] = 5512, [2] = 5512, [3] = 40483, [4] = 5513, [5] = 6948, [6] = 60010 } }   -- 60010 is the trigger item
 __companions = { CRITTER = { { name = "Worg Pup", icon = "Interface\\Icons\\WorgPup", spellId = 15999 } }, MOUNT = { { name = "Swift Zhevra", icon = "Interface\\Icons\\Zhevra", spellId = 47013 } } }
-ITEM_NAMES = { [6948] = "Hearthstone", [5512] = "Healthstone", [40483] = "Gnomish Lightning Generator", [5513] = "Mana Agate", [42643] = "Titanium Earthguard Chain", [22829] = "Super Healing Potion" }
+ITEM_NAMES = { [6948] = "Hearthstone", [5512] = "Healthstone", [40483] = "Gnomish Lightning Generator", [5513] = "Mana Agate", [42643] = "Titanium Earthguard Chain", [22829] = "Super Healing Potion", [60010] = "PrioCast Rotation" }
 ITEM_ICONS = { [6948] = "Interface\\Icons\\INV_Misc_Rune_01", [5512] = "Interface\\Icons\\INV_Stone_04", [40483] = "Interface\\Icons\\INV_Gizmo_02", [42643] = "Interface\\Icons\\INV_Jewelcrafting_Titanium" }
 function GetItemInfo(itemId)
     local id = tonumber(itemId)
@@ -626,10 +626,10 @@ for path in lua_module_paths:
         if identifier not in allowed_client_names and american_identifier_pattern.search(identifier): american_identifiers.append((path, identifier))
 check("addon identifiers use British English spellings", not american_identifiers)
 check("Application depends on client capability ports rather than concrete WoW adapters", all(not re.search(r"\bWoW(?:Spell|Unit|Macro|Chat|Runtime)API\b", source) for source in application_sources) and all(name in (addon_root / "App/UseCases/Ports.lua").read_text(encoding="utf-8") for name in ("getUnitIdentity", "unitExists", "getSpellInfo")) and load_position["Data/Remote/ServerRequestService.lua"] < load_position["App/UseCases/Ports.lua"] < load_position["App/Composition/ConfigurePorts.lua"] < load_position["App/EntryPoints/Commands/Lists.lua"])
-application_data_service_pattern = r"\b(?:EnsureListStorage|FindListNameConflict|GetListData|ListCount|SortedListNames|ValidListName|PersistRotationDraft|CreateListSyncMacro|MacroIconFileName|MacroIconList|ListDisplayIcon|MacroBody|ConfigureTriggerSpell|IsConfiguredTriggerSpellKnown|EnsureDefaultMacro|ApplyDefaultMacro|ApplyMacroForList|ApplyQueuedMacroUpdate|RefreshConfiguredTriggerMacro|SendServerConditionDiagnostic|SendServerLogLevel)\s*\("
+application_data_service_pattern = r"\b(?:EnsureListStorage|FindListNameConflict|GetListData|ListCount|SortedListNames|ValidListName|PersistRotationDraft|CreateListSyncMacro|MacroIconFileName|MacroIconList|ListDisplayIcon|MacroBody|ConfigureTriggerSpell|ConfigureTriggerItem|IsConfiguredTriggerSpellKnown|IsConfiguredTriggerItemHeld|EnsureDefaultMacro|ApplyDefaultMacro|ApplyMacroForList|ApplyQueuedMacroUpdate|RefreshConfiguredTriggerMacro|SendServerConditionDiagnostic|SendServerLogLevel)\s*\("
 composition_source = (addon_root / "App/Composition/ConfigurePorts.lua").read_text(encoding="utf-8")
 input_sources = [p.read_text(encoding="utf-8") for p in (addon_root / "App/EntryPoints").rglob("*.lua")]
-check("Application and Input invoke Data/Network services through outbound ports", all(not re.search(application_data_service_pattern, source) for source in application_sources + input_sources) and all(binding in composition_source for binding in ("get = GetListData", "persist = PersistRotationDraft", "create = CreateListSyncMacro", "sendRotationPayload = SendRotationPayload", "clearTransport = SendClearRotation", "cooldownRemaining = NetworkSyncCooldownRemaining", "isKnown = IsConfiguredTriggerSpellKnown")) and "ApplicationPorts.server.sendRotationPayload" in (addon_root / "App/UseCases/RotationSyncUseCases.lua").read_text(encoding="utf-8"))
+check("Application and Input invoke Data/Network services through outbound ports", all(not re.search(application_data_service_pattern, source) for source in application_sources + input_sources) and all(binding in composition_source for binding in ("get = GetListData", "persist = PersistRotationDraft", "create = CreateListSyncMacro", "sendRotationPayload = SendRotationPayload", "clearTransport = SendClearRotation", "cooldownRemaining = NetworkSyncCooldownRemaining", "isKnown = IsConfiguredTriggerItemHeld")) and "ApplicationPorts.server.sendRotationPayload" in (addon_root / "App/UseCases/RotationSyncUseCases.lua").read_text(encoding="utf-8"))
 infrastructure_sources = [p.read_text(encoding="utf-8") for p in (addon_root / "Data").rglob("*.lua")]
 check("Data services do not localise or format user-facing log messages", all(not re.search(r"\b(?:AddonLog|PrioCastLocalise)\s*\(|\bL\.", source) for source in infrastructure_sources))
 check("Data and entry points do not publish Presentation refresh topics directly", all('PublishPrioCastEvent("presentation/' not in source for source in infrastructure_sources + input_sources))
@@ -948,26 +948,32 @@ check("startup waits quietly for the server trigger instead of reporting a trans
 check("server-details responses configure the spell but do not write the macro outside a sync",
       "EnsureDefaultTriggerMacro()" not in (addon_root / "App/EntryPoints/Events/AddonEvents.lua").read_text(encoding="utf-8")
       and "RefreshTriggerMacroAfterConfiguration" not in (addon_root / "App/UseCases/StartupCoordinator.lua").read_text(encoding="utf-8"))
-check("server trigger spell ID resolves through the localised client spell database", test_hooks.configureTriggerSpell(47322) == True
-      and private_namespace["TRIGGER_SPELL_NAME"] == "Dragonblight Test Spell 02")
-check("trigger learned-state check follows the configured server spell ID",
-      private_namespace["IsConfiguredTriggerSpellKnown"]() == True
-      and lua.execute("__triggerSpellKnown = false") is None
-      and private_namespace["IsConfiguredTriggerSpellKnown"]() == False)
+check("the carrier spell id is accepted as a trigger item configuration", test_hooks.configureTriggerItem(47322, "Dragonblight Test Spell 02") == True
+      and private_namespace["TRIGGER_ITEM_NAME"] == "Dragonblight Test Spell 02")
+check("the trigger item configures from the server-supplied name", test_hooks.configureTriggerItem(60010, "PrioCast Rotation") == True
+      and private_namespace["TRIGGER_ITEM_ID"] == 60010
+      and private_namespace["TRIGGER_MACRO_COMMAND"] == "/use PrioCast Rotation")
+check("trigger item held-state check follows the configured server item",
+      private_namespace["IsConfiguredTriggerItemHeld"]() == True
+      and lua.execute("__bagItems[0][6] = nil") is None
+      and private_namespace["WoWItemAPI"]["invalidate"]() is None
+      and private_namespace["IsConfiguredTriggerItemHeld"]() == False)
+lua.execute("__bagItems[0][6] = 60010")
+private_namespace["WoWItemAPI"]["invalidate"]()
 lua.execute("__triggerSpellKnown = true")
 test_hooks.ensureDefaultMacro()
 default_macro = lua.globals().__macros[1]
-check("default PrioCast macro is character-level with question icon and trigger-spell command",
+check("default PrioCast macro is character-level with question icon and trigger-item command",
       default_macro.name == "PrioCast" and default_macro.localMacro == 1
       and default_macro.icon == "INV_Misc_QuestionMark" and default_macro.iconIndex == 1
-      and default_macro.body == "/cast Dragonblight Test Spell 02")
+      and default_macro.body == "/use PrioCast Rotation")
 lua.execute("table.insert(__macros, {name='PrioCast', icon=__macros[1].icon, iconIndex=1, body='duplicate one', localMacro=1}); table.insert(__macros, {name='PrioCast', icon=__macros[1].icon, iconIndex=1, body='duplicate two', localMacro=1}); PrioCastTestHooks.applyDefaultMacro()")
 check("macro sync updates one PrioCast macro and removes duplicate copies",
-      lua.eval("#__macros == 1 and __macros[1].name == 'PrioCast' and __macros[1].body == '/cast Dragonblight Test Spell 02'"))
+      lua.eval("#__macros == 1 and __macros[1].name == 'PrioCast' and __macros[1].body == '/use PrioCast Rotation'"))
 check("macro prefix/suffix budget accounts for the trigger command and two newlines",
-      lua.eval('255 - #"/cast Dragonblight Test Spell 02" - 2') == 221
-      and len(test_hooks.macroBody("x" * 221, "")) == 255
-      and test_hooks.macroBody("/say hi", "/say done") == "/say hi\n/cast Dragonblight Test Spell 02\n/say done")
+      lua.eval('255 - #"/use PrioCast Rotation" - 2') == 231
+      and len(test_hooks.macroBody("x" * 231, "")) == 255
+      and test_hooks.macroBody("/say hi", "/say done") == "/say hi\n/use PrioCast Rotation\n/say done")
 
 sl = lua.globals().SlashCmdList
 check("/pcc and /pcconfig both open the addon configuration", sl.PRIOCASTCONFIG is not None
@@ -1056,13 +1062,14 @@ lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r max-entries: 3
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r protocol-version: ' + LIVE_PROTOCOL + '")')
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r module-version: ' + LIVE_MODULE_VERSION + '")')
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r max-addon-version: ' + LIVE_ADDON_VERSION + '")')
-lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r trigger-spell-id: 77777")')
+lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r trigger-item-id: 60010")')
+lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r trigger-item-name: PrioCast Rotation")')
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r details-end")')
 server_status = private_namespace["GetServerStatusViewModel"]()
-check("server details configure the trigger but leave macro writes to sync completion",
+check("server details configure the trigger item but leave macro writes to sync completion",
       server_status["protocolVersion"] == int(LIVE_PROTOCOL) and server_status["moduleVersion"] == LIVE_MODULE_VERSION
-      and server_status["maxAddonVersion"] == LIVE_ADDON_VERSION and server_status["triggerSpellId"] == 77777
-      and private_namespace["TRIGGER_SPELL_ID"] == 77777 and private_namespace["TRIGGER_SPELL_NAME"] == "Localised Server Trigger"
+      and server_status["maxAddonVersion"] == LIVE_ADDON_VERSION and server_status["triggerItemId"] == 60010
+      and private_namespace["TRIGGER_ITEM_ID"] == 60010 and private_namespace["TRIGGER_ITEM_NAME"] == "PrioCast Rotation"
       and lua.globals().__macros[1].body == lua.globals().__macroBodyBeforeDetails)
 server_status["disabledConditions"]["presentation-mutation"] = True
 check("server status view models return defensive copies and legacy shared globals are absent",
@@ -1498,7 +1505,7 @@ check("confirmed list switch updates the active rotation",
       lua.eval("PrioCastCharacterDB.criteriaText") == "Mortal Strike" and lua.eval("PrioCastCharacterDB.activeList") == "brawl")
 check("list-switch macro applies saved icon and prefix/suffix",
       lua.globals().__macros[1].icon == "CUSTOM_ICON"
-      and lua.globals().__macros[1].body == "/say before\n/cast Localised Server Trigger\n/say after")
+      and lua.globals().__macros[1].body == "/say before\n/use PrioCast Rotation\n/say after")
 lua.execute('SlashCmdList["PRIOCASTLIST"]("use brawl_two")')
 check("list switch inside the 2 s cooldown is refused (server + editor unchanged)",
       chat_count() == n_after_first_switch_ack and lua.eval("PrioCastCharacterDB.criteriaText") == "Mortal Strike")
@@ -3198,10 +3205,10 @@ check("macro editor rejects over-budget sync affixes without replacing saved syn
 lua.globals().__namedFrames["PrioCastMacroCancelButton"]._scripts.OnClick(lua.globals().__namedFrames["PrioCastMacroCancelButton"])
 test_hooks.applyMacroForList("My_Raid_List")
 check("custom icon names resolve to a numeric WotLK macro icon index", lua.globals().__macros[1].iconIndex == 3)
-check("saved macro text wraps the server command between prefix and suffix", lua.globals().__macros[1].body == "/say before\n/cast Localised Server Trigger\n/say after")
+check("saved macro text wraps the server command between prefix and suffix", lua.globals().__macros[1].body == "/say before\n/use PrioCast Rotation\n/say after")
 lua.execute("__inCombat = true")
 test_hooks.applyMacroForList("brawl")
-check("macro edits are deferred during combat", lua.globals().__macros[1].body == "/say before\n/cast Localised Server Trigger\n/say after")
+check("macro edits are deferred during combat", lua.globals().__macros[1].body == "/say before\n/use PrioCast Rotation\n/say after")
 lua.execute("__inCombat = false")
 test_hooks.flushMacroUpdate()
 check("queued macro updates apply after combat", lua.globals().__macros[1].icon == "CUSTOM_ICON")
@@ -3215,19 +3222,19 @@ lua.execute('PrioCastCharacterDB.lists["Sync_Test"] = { rotation = "[combat][hp<
 test_hooks.selectTab("Lists")
 sync_card = next(card for card in test_hooks.listRows.values() if card["_pcListName"] == "Sync_Test")
 sync_button = sync_card["_pcSyncButton"]
-lua.execute("__triggerSpellKnown = false")
+lua.execute("__bagItems[0][6] = nil"); private_namespace["WoWItemAPI"]["invalidate"]()  # the trigger item is gone
 test_hooks.selectTab("Rotation")
 test_hooks.selectTab("Lists")
 sync_card = next(card for card in test_hooks.listRows.values() if card["_pcListName"] == "Sync_Test")
 sync_button = sync_card["_pcSyncButton"]
-check("saved-list Sync is disabled with an explanation when the trigger spell is not learned",
+check("saved-list Sync is disabled with an explanation when the trigger item is not carried",
       sync_button["_disabled"] == True
       and sync_button["_pcTooltipBody"] == private_namespace["L"]["UI_TRIGGER_SPELL_REQUIRED_FOR_SYNC"])
 advance(2.1)
 lua.execute("captured.chat = {}")
 sync_button._scripts.OnClick(sync_button)
-check("client blocks manual and automatic upload attempts without the trigger spell", chat_count() == 0)
-lua.execute("__triggerSpellKnown = true")
+check("client blocks manual and automatic upload attempts without the trigger item", chat_count() == 0)
+lua.execute("__bagItems[0][6] = 60010"); private_namespace["WoWItemAPI"]["invalidate"]()  # the trigger item is back
 test_hooks.selectTab("Rotation")
 test_hooks.selectTab("Lists")
 sync_card = next(card for card in test_hooks.listRows.values() if card["_pcListName"] == "Sync_Test")
@@ -3856,7 +3863,7 @@ do
   __leak.dodge = __leak.names["Dodge"] or false
   -- The trigger id lives in the addon's namespaced environment, so configure it
   -- through the addon's own API rather than writing a global.
-  H.configureTriggerSpell(47322)
+  H.configureTriggerItem(47322, "Dragonblight Test Spell 02")
   __leak.triggerById = H.isPickerSpellOfferable({ name = "Dragonblight Test Spell 02", id = 47322 }) == false
   __leak.trigger = false
   for _, entry in ipairs(H.spellPickerResults("")) do
