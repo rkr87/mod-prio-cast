@@ -1,6 +1,7 @@
-// AzerothCore player lifecycle and trigger-spell hook adapter.
+// AzerothCore player lifecycle, spell-cast and item-use hook adapters.
 #include "PrioCastHooks.h"
 #include "PrioCastInternal.h"
+#include "PrioCastItemTrigger.h"
 
 #include "Duration.h"
 #include "ObjectAccessor.h"
@@ -15,9 +16,8 @@ namespace PrioCast::Server
     void PrioCastPlayerScript::OnPlayerLogin(Player* player)
     {
         EnsurePrioCastConfig();
-        if (!g_triggerAutoLearn.load(std::memory_order_relaxed)) return;
-        uint32 const id = g_triggerSpellId.load(std::memory_order_relaxed);
-        if (id && !player->HasSpell(id)) player->learnSpell(id);
+        if (!g_triggerItemAutoGrant.load(std::memory_order_relaxed)) return;
+        GrantTriggerItem(player);
     }
 
     void PrioCastPlayerScript::OnPlayerLogout(Player* player)
@@ -29,7 +29,10 @@ namespace PrioCast::Server
     {
         EnsurePrioCastConfig();
         if (!spell || !IsPrioCastEnabled()) return;
-        if (spell->m_spellInfo->Id != g_triggerSpellId.load(std::memory_order_relaxed)) return;
+        // The trigger item is authoritative; a leftover carrier-spell macro must not
+        // double-evaluate the rotation once the item has taken over.
+        if (g_triggerItemId.load(std::memory_order_relaxed)) return;
+        if (spell->m_spellInfo->Id != g_triggerCarrierSpellId.load(std::memory_order_relaxed)) return;
 
         ObjectGuid guid = player->GetGUID();
         player->m_Events.AddEventAtOffset([guid]()
@@ -37,5 +40,13 @@ namespace PrioCast::Server
             if (Player* current = ObjectAccessor::FindPlayer(guid))
                 EvaluateStoredPayload(current);
         }, Milliseconds(1));
+    }
+
+    PrioCastItemScript::PrioCastItemScript() : ItemScript("PrioCastItemScript") { }
+
+    bool PrioCastItemScript::OnUse(Player* player, Item* item, SpellCastTargets const& /*targets*/)
+    {
+        EnsurePrioCastConfig();
+        return HandleTriggerItemUse(player, item);
     }
 }
