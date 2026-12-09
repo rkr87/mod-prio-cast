@@ -10,16 +10,24 @@
 # Default: 1
 PrioCast.Enabled = 1
 
-# Spell ID used by the generated addon macro to activate the rotation.
-# Default 47322 is "Dragonblight Test Spell 02", an unused client test spell.
-# Keep the default unless you have configured a different trigger spell.
-# Default: 47322
-PrioCast.TriggerSpellId = 47322
+# Item used by the generated addon macro to activate the rotation. The item path
+# is the only activation the client never validates against caster auras, so it
+# works while stunned, feared, confused, silenced or pacified. Requires the
+# item_template row in data/sql/db-world/priocast_trigger_item.sql.
+# Default: 60010
+PrioCast.TriggerItemId = 60010
 
-# Teach the trigger spell to every player on login. When 0, players must
-# already know the configured spell.
+# Spell held on the trigger item so the client sends the use packet. It never
+# executes: the module intercepts item use before the core casts anything, so
+# its attributes and effects are irrelevant.
+# Default: 47322
+PrioCast.TriggerCarrierSpellId = 47322
+
+# Give the trigger item to every player on login, and recreate it during a
+# rotation sync when the player no longer carries one. When 0, players must be
+# given the item by other means, and syncing without it is refused.
 # Default: 1
-PrioCast.TriggerAutoLearn = 1
+PrioCast.TriggerItemAutoGrant = 1
 
 # Maximum number of priority rows accepted in one saved rotation.
 # Can be lowered per realm; values outside 1..32 fall back to 32.

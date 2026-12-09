@@ -6,7 +6,7 @@ PrioCast lets players build and run priority spell rotations in-game through a s
 
 PrioCast began after I set up a local server so I could play with my partner and nephews. We often play on controllers, where comfortable button bindings are in short supply. My nephew kept asking why Overpower, Execute, and Victory Rush could not share one button; standard macros stop when a global cooldown is active. I started building a priority-based, one-button rotation system to solve that problem. It grew into this highly client-configurable addon and server-authoritative AzerothCore module.
 
-The trigger design was inspired by **[mod-rotation](https://github.com/Maddnes95/mod-rotation)** by **[Maddnes95](https://github.com/Maddnes95)**. Its use of a server-side test spell as the trigger, rather than server messages, offered a neat way to avoid latency and message-backlog problems. Thank you for the idea.
+The trigger design was inspired by **[mod-rotation](https://github.com/Maddnes95/mod-rotation)** by **[Maddnes95](https://github.com/Maddnes95)**. Its use of a server-side test spell as the trigger, rather than server messages, offered a neat way to avoid latency and message-backlog problems; PrioCast now uses a module-owned trigger item on the same principle, because only item use escapes client-side caster-aura validation. Thank you for the idea.
 
 ## Screenshots
 
@@ -41,7 +41,7 @@ The trigger design was inspired by **[mod-rotation](https://github.com/Maddnes95
 ### Build, save, and run a rotation
 
 1. In **Rotation**, add spells in priority order. Use the spell picker, optional per-row **Conditions**, and a target override if needed. Unknown spells can remain disabled in local lists; only eligible rows are synced.
-2. Save the rotation as a named list, then use **Lists → Sync** to send it to the server for this character. Sync is available only while you know the realm's configured trigger spell; without it, rotations can still be built and saved locally.
+2. Save the rotation as a named list, then use **Lists → Sync** to send it to the server for this character. Sync is available only while you carry the realm's trigger item; without it, rotations can still be built and saved locally.
 3. Put the character's **PrioCast** trigger macro on the action bar and press it to evaluate the synced rotation.
 
 For example, a simple priority list might be:
@@ -96,15 +96,16 @@ The current schema is documented in `mod-prio-cast/data/sql/db-characters/prio_c
 
 The module creates and verifies the required tables at startup. It compares a compatibility marker and submits one database transaction to clear both rotation tables whenever the marker is missing or the protocol, rotation-rule revision, or effective server settings change. The SQL file is also available for administrators who prefer to provision the schema themselves.
 
-The trigger executes the validated parsed representation, not the raw upload text; raw text remains available for addon synchronization. On login, the addon syncs the active local saved list after requesting server details only when the character knows the configured trigger spell, even if the server already reports a rotation.
+The trigger executes the validated parsed representation, not the raw upload text; raw text remains available for addon synchronization. On login, the addon syncs the active local saved list after requesting server details only when the character carries the trigger item, even if the server already reports a rotation.
 
 ### Security controls
 
 PrioCast is server-authoritative: the addon edits and transmits a rotation, but the module validates it, applies realm policy, checks spell availability and castability, and performs the cast. Available administrator controls include:
 
 - **Master switch:** `PrioCast.Enabled = 0` disables the trigger and PrioCast protocol operations.
-- **Control who can use rotations:** set `PrioCast.TriggerAutoLearn = 0` to stop teaching the trigger spell automatically, then grant the configured trigger spell (`PrioCast.TriggerSpellId`) manually to allowed players. The server rejects rotation sync uploads from characters that do not know it; the addon keeps local build/save available but disables **Lists → Sync** until the spell is learned.
+- **Control who can use rotations:** set `PrioCast.TriggerItemAutoGrant = 0` to stop handing out the trigger item automatically. The server rejects rotation sync uploads from characters that do not carry `PrioCast.TriggerItemId`; the addon keeps local build/save available but disables **Lists → Sync** until the item is held.
 - **Limit accepted rotation size:** `PrioCast.MaxEntries` can lower the row cap from the hard maximum of 32.
+- **Trigger under loss of control:** the trigger is an item, not a spell. The macro runs `/use <trigger item>`, and the module intercepts the use before the core casts its carrier spell (`PrioCast.TriggerCarrierSpellId`), so stun, fear, confuse, silence and pacify never gate it — which is what lets a rotation fire Berserker Rage out of a fear. No client patch is needed. Import `data/sql/db-world/priocast_trigger_item.sql` to create the item, then restart or `.reload config`.
 - **Disable unwanted conditions:** `PrioCast.DisabledConditions` rejects any row using a listed condition. `PrioCast.DisabledTargets` rejects rows using selected target-spec types; `spec` in the condition deny-list disables explicit `@` target specs.
 - **Cap client-requested server logging:** `PrioCast.MaxClientLogLevel` limits ordinary players' debug detail (`off`, `casts`, `errors`, `rows`, `verbose`). Keep production logging low to reduce server messages. GMs and administrators may select higher detail.
 - **Restrict diagnostics by privilege:** the addon's GM-only **Debug** tab sends a condition diagnostic operation that requires GM-level access. It tests up to six conditions without casting: enter one per line for separate results, or combine checks with `AND` and `OR` for one result. For example, `power` reports the current resource value, while `power>=50` returns true or false.
