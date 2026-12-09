@@ -1,0 +1,159 @@
+-- Renders the minimap icon on the trigger item in bags, bank and action bars.
+--
+-- The trigger item has no client-side ItemDisplayInfo, so the default UI draws a
+-- placeholder. Post-hooks only: every texture is replaced after the frame's own
+-- update, which keeps this taint-free.
+local addonName, private = ...
+local ns = type(private) == "table" and private or _G.PrioCastPrivate
+setfenv(1, ns)
+
+local TRIGGER_ITEM_ICON = "Interface\\Icons\\INV_Misc_Book_08"
+local TRIGGER_ITEM_ID = nil
+local hookedFrames, hookedActionButtons, hookedLab = {}, false, {}
+
+local function ItemIdFromLink(link)
+	if type(link) ~= "string" then return nil end
+	return tonumber(link:match("item:(%d+)"))
+end
+
+local function SlotIcon(bagID, slotID)
+	if not TRIGGER_ITEM_ID then return nil end
+	if not bagID or not slotID then return nil end
+	local id = GetContainerItemID and GetContainerItemID(bagID, slotID)
+	if not id and GetContainerItemLink then id = ItemIdFromLink(GetContainerItemLink(bagID, slotID)) end
+	return id == TRIGGER_ITEM_ID and TRIGGER_ITEM_ICON or nil
+end
+
+local function ApplyIcon(button, icon)
+	if not button or not icon then return end
+	if SetItemButtonTexture then SetItemButtonTexture(button, icon) end
+	local tex = button.iconTexture or button.icon
+	if not tex and button.GetName and button:GetName() then tex = _G[button:GetName() .. "IconTexture"] end
+	if tex and tex.SetTexture then tex:SetTexture(icon); tex:Show() end
+end
+
+-- Default Blizzard bags and bank.
+local function UpdateContainerFrame(frame)
+	if not frame or not frame.size or not frame.GetID then return end
+	local name = frame:GetName()
+	local bag = frame:GetID()
+	if not name then return end
+	for i = 1, frame.size do
+		local button = _G[name .. "Item" .. i]
+		if button then ApplyIcon(button, SlotIcon(bag, button:GetID())) end
+	end
+end
+
+local function HookBlizzardBags()
+	if hookedFrames.blizzard then return end
+	hookedFrames.blizzard = true
+	if ContainerFrame_Update then hooksecurefunc("ContainerFrame_Update", UpdateContainerFrame) end
+	if ContainerFrame_UpdateCooldown then hooksecurefunc("ContainerFrame_UpdateCooldown", UpdateContainerFrame) end
+	if BankFrameItemButton_Update then
+		hooksecurefunc("BankFrameItemButton_Update", function(button)
+			if button and not button.isBag then ApplyIcon(button, SlotIcon(BANK_CONTAINER, button:GetID())) end
+		end)
+	end
+end
+
+-- Default action bars: recompute the icon whenever the button's action changes.
+local function UpdateActionButton(button)
+	if not button or not button.action or not GetActionInfo or not TRIGGER_ITEM_ID then return end
+	local actionType, id = GetActionInfo(button.action)
+	if actionType ~= "item" or id ~= TRIGGER_ITEM_ID then return end
+	local tex = button.icon or (button.GetName and _G[button:GetName() .. "Icon"])
+	if tex and tex.SetTexture then tex:SetTexture(TRIGGER_ITEM_ICON); tex:Show() end
+end
+
+local function HookActionBars()
+	if hookedActionButtons then return end
+	if not ActionButton_Update then return end
+	hookedActionButtons = true
+	hooksecurefunc("ActionButton_Update", UpdateActionButton)
+end
+
+-- LibActionButton drives ElvUI, Bartender4 and Dominos action buttons.
+local function UpdateLibActionButton(_, button)
+	if type(button) ~= "table" or not button.icon or not TRIGGER_ITEM_ID or not GetActionInfo then return end
+	local icon
+	if button._state_type == "action" and button._state_action then
+		local actionType, id = GetActionInfo(button._state_action)
+		if actionType == "item" and id == TRIGGER_ITEM_ID then icon = TRIGGER_ITEM_ICON end
+	elseif button._state_type == "item" and button._state_action then
+		if tonumber(button._state_action) == TRIGGER_ITEM_ID then icon = TRIGGER_ITEM_ICON end
+	end
+	if icon then button.icon:SetTexture(icon); button.icon:Show() end
+end
+
+local function HookLibActionButtons()
+	if not LibStub then return end
+	for _, libName in ipairs({ "LibActionButton-1.0-ElvUI", "LibActionButton-1.0" }) do
+		local lab = LibStub(libName, true)
+		if lab and lab.RegisterCallback and not hookedLab[libName] then
+			hookedLab[libName] = true
+			local owner = "PrioCastTriggerItem_" .. libName
+			lab.RegisterCallback(owner, "OnButtonUpdate", UpdateLibActionButton)
+			lab.RegisterCallback(owner, "OnButtonCreated", UpdateLibActionButton)
+			lab.RegisterCallback(owner, "OnButtonContentsChanged", UpdateLibActionButton)
+		end
+	end
+end
+
+-- Tooltip cleanup: the carrier spell leaks a generic "Use:" line.
+local function FixTriggerTooltip(tt)
+	if not tt or not tt.GetItem or not TRIGGER_ITEM_ID then return end
+	local _, link = tt:GetItem()
+	if ItemIdFromLink(link) ~= TRIGGER_ITEM_ID then return end
+	local ttName = tt:GetName()
+	if not ttName then return end
+	local prefix = ITEM_SPELL_TRIGGER_ONUSE or "Use:"
+	for i = 2, tt:NumLines() do
+		local line = _G[ttName .. "TextLeft" .. i]
+		local text = line and line:GetText()
+		if text and text:sub(1, #prefix) == prefix then
+			line:SetText(prefix .. " Activate your saved rotation.")
+			if tt.Show then tt:Show() end
+			break
+		end
+	end
+end
+
+local function HookTooltips()
+	if hookedFrames.tooltip then return end
+	hookedFrames.tooltip = true
+	local tooltips = { WoWUIAPI.getTooltip() }
+	for _, name in ipairs({ "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2" }) do
+		tooltips[#tooltips + 1] = _G[name]
+	end
+	for _, tt in ipairs(tooltips) do
+		if tt and tt.HookScript then tt:HookScript("OnTooltipSetItem", FixTriggerTooltip) end
+	end
+end
+
+function SetTriggerItemId(itemId)
+	TRIGGER_ITEM_ID = tonumber(itemId)
+	RefreshTriggerItemIcons()
+end
+
+function GetTriggerItemIcon() return TRIGGER_ITEM_ICON end
+
+function RefreshTriggerItemIcons()
+	if not TRIGGER_ITEM_ID then return end
+	HookBlizzardBags()
+	HookActionBars()
+	HookLibActionButtons()
+	HookTooltips()
+	for i = 1, 13 do
+		local frame = _G["ContainerFrame" .. i]
+		if frame and frame.IsShown and frame:IsShown() then UpdateContainerFrame(frame) end
+	end
+end
+
+local events = WoWRuntimeAPI.createFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("BAG_UPDATE")
+events:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
+events:SetScript("OnEvent", function(_, event)
+	if event == "ACTIONBAR_SLOT_CHANGED" then HookActionBars() else RefreshTriggerItemIcons() end
+end)
