@@ -22,9 +22,9 @@ function SaveListMacroSettings(name, settings)
 	NotifySavedListsChanged()
 	return true
 end
-function ConfigureConfiguredTriggerSpell(spellId)
-	local ok, reason = ApplicationPorts.triggerMacro.configure(spellId)
-	if not ok then PublishApplicationNotice("error", "UI_TRIGGER_SPELL_UNAVAILABLE", { spell_id = tostring(spellId or "unknown"), reason = tostring(reason or "") }) end
+function ConfigureConfiguredTriggerItem(itemId, itemName, autoGrant)
+	local ok, reason = ApplicationPorts.triggerMacro.configureItem(itemId, itemName, autoGrant)
+	if not ok then PublishApplicationNotice("error", "UI_TRIGGER_SPELL_UNAVAILABLE", { spell_id = tostring(itemId or "unknown"), reason = tostring(reason or "") }) end
 	return ok, reason
 end
 function NotifyAddonUpdateAvailable(maxVersion)

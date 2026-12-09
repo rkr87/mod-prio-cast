@@ -19,7 +19,7 @@ local function SyncFailure(reason, remaining)
 	end
 end
 function SyncToServer(text, force, onComplete, savedRows, rotationName)
-	if not IsTriggerSpellKnown() then
+	if not ApplicationPorts.triggerMacro.isKnown() then
 		PublishApplicationNotice("warning", "UI_TRIGGER_SPELL_REQUIRED_FOR_SYNC")
 		return false
 	end

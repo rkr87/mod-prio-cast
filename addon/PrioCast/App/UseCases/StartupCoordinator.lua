@@ -28,14 +28,14 @@ function HandleServerProtocolMismatch(message)
 end
 function InitialiseApplicationState() return ApplicationPorts.preferences.initialise() end
 function GetSpellbookRankSnapshot() return ApplicationPorts.spellbook.rankSnapshot() end
-function IsTriggerSpellKnown() return ApplicationPorts.triggerMacro.isKnown() end
+function IsTriggerItemHeld() return ApplicationPorts.triggerMacro.isKnown() end
 function RequestStartupServerDetails()
 	SetAccountPreference("serverLogLevel", "off")
 	ResetServerStatus()
 	return ApplicationPorts.server.requestDetails()
 end
 function SyncActiveSavedListAfterLogin()
-	if not IsTriggerSpellKnown() then return false end
+	if not IsTriggerItemHeld() then return false end
 	local activeName = GetCharacterPreference("activeList")
 	local active = activeName and ApplicationPorts.lists.get(activeName)
 	if not active or active.rotation == "" then return false end
@@ -56,7 +56,7 @@ SubscribePrioCastEvent("server/rotation-payload-received", function(payload)
 	if type(payload) == "table" then ImportServerRotation(payload.name, payload.payload) end
 end)
 SubscribePrioCastEvent("server/details-configuration-received", function(details)
-	ConfigureConfiguredTriggerSpell(details and details.triggerSpellId)
+	ConfigureConfiguredTriggerItem(details and details.triggerItemId, details and details.triggerItemName, details and details.triggerItemAutoGrant)
 	NotifyPresentation("refresh-row-availability")
 	NotifyAddonUpdateAvailable(details and details.maxAddonVersion)
 	if NotifyServerDisabledRules then NotifyServerDisabledRules() end

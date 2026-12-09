@@ -6,9 +6,35 @@ setfenv(1, ns)
 
 TRIGGER_SPELL_ID = nil
 TRIGGER_SPELL_NAME = nil
+TRIGGER_ITEM_ID = nil
+TRIGGER_ITEM_NAME = nil
+TRIGGER_ITEM_AUTO_GRANT = nil
 TRIGGER_MACRO_COMMAND = nil
 TRIGGER_MACRO_TEXT = nil
 macroUpdatePending = nil
+
+-- The macro now drives the trigger item, not the carrier spell: item use is the
+-- only activation the client never validates against caster auras.
+function ConfigureTriggerItem(itemId, itemName, autoGrant)
+	local id = tonumber(itemId)
+	if not id or id <= 0 or id ~= math.floor(id) then return false, "invalid trigger item ID" end
+	-- The item is custom, so the client cache may not have it; prefer the name the
+	-- server reports for the /use macro.
+	if type(itemName) ~= "string" or itemName == "" then
+		itemName = WoWSpellAPI.getItemInfo and select(1, WoWSpellAPI.getItemInfo(id)) or nil
+	end
+	if type(itemName) ~= "string" or itemName == "" then
+		-- Either the world database has no item_template row for this id, or the
+		-- module has not been rebuilt with the trigger-item code.
+		return false, "the server did not report a name for item " .. id
+	end
+	TRIGGER_ITEM_ID, TRIGGER_ITEM_NAME = id, itemName
+	if autoGrant ~= nil then TRIGGER_ITEM_AUTO_GRANT = (tonumber(autoGrant) == 1) end
+	TRIGGER_MACRO_COMMAND = "/use " .. itemName
+	TRIGGER_MACRO_TEXT = TRIGGER_MACRO_COMMAND
+	if SetTriggerItemId then SetTriggerItemId(id) end
+	return true
+end
 
 function ConfigureTriggerSpell(spellId)
 	local id = tonumber(spellId)
@@ -41,6 +67,18 @@ function IsConfiguredTriggerSpellKnown()
 		if ok and type(known) == "boolean" then return known end
 	end
 	return Spellbook:IsKnown("#" .. tostring(id))
+end
+
+-- The server grants the item on login and recreates it during a sync when
+-- auto-grant is on, so a missing item is not the client's to refuse then.
+function IsConfiguredTriggerItemHeld()
+	local id = tonumber(TRIGGER_ITEM_ID)
+	if not id then return false end
+	if TRIGGER_ITEM_AUTO_GRANT == true and (WoWItemAPI and WoWItemAPI.isCarried) and not WoWItemAPI.isCarried(id) then
+		return true   -- the server will supply it
+	end
+	if WoWItemAPI and WoWItemAPI.isCarried then return WoWItemAPI.isCarried(id) end
+	return false
 end
 
 function MacroBody(prefix, suffix)
@@ -139,5 +177,6 @@ ApplyQueuedMacroUpdate = function()
 end
 if testHooks then
 	testHooks.configureTriggerSpell = ConfigureTriggerSpell
+	testHooks.configureTriggerItem = ConfigureTriggerItem
 end
 

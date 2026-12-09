@@ -29,8 +29,8 @@ ApplicationPorts.lists = {
 }
 ApplicationPorts.rotationDraft = { persist = PersistRotationDraft }
 ApplicationPorts.triggerMacro = {
-	configure = ConfigureTriggerSpell,
-	isKnown = IsConfiguredTriggerSpellKnown,
+	configureItem = ConfigureTriggerItem,
+	isKnown = IsConfiguredTriggerItemHeld,
 	ensureDefault = EnsureDefaultMacro,
 	applyDefault = ApplyDefaultMacro,
 	applyForList = ApplyMacroForList,

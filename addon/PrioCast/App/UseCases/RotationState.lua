@@ -74,7 +74,7 @@ if testHooks then
 	testHooks.resolveSpell = ResolveSpell
 	testHooks.getHighestRank = function(name) return GetHighestSpellRank(name) end
 	testHooks.ensureDefaultMacro = function() return EnsureDefaultTriggerMacro() end
-	testHooks.configureTriggerSpell = function(...) return ApplicationPorts.triggerMacro.configure(...) end
+	testHooks.configureTriggerItem = function(...) return ApplicationPorts.triggerMacro.configureItem(...) end
 	testHooks.flushMacroUpdate = function() return ApplyQueuedTriggerMacro() end
 end
 function GetRotationRowsViewModel() return CopyRotationRows(rotationRows) end
