@@ -18,6 +18,7 @@
 #include <chrono>
 #include <iostream>
 typedef uint8_t uint8; typedef uint16_t uint16; typedef uint32_t uint32; typedef uint64_t uint64;
+typedef int8_t int8; typedef int16_t int16; typedef int32_t int32; typedef int64_t int64;
 using namespace std;
 
 // ---------------- enums ----------------
@@ -214,12 +215,40 @@ struct _Spell
     std::int32_t SpellId = 0;
     uint32 SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
     std::int32_t SpellCharges = 0;
+    float SpellPPMRate = 0.0f;
+    std::int32_t SpellCooldown = -1;
+    uint32 SpellCategory = 0;
+    std::int32_t SpellCategoryCooldown = -1;
+};
+
+enum ItemBondingStub : uint32
+{
+    NO_BIND = 0,
+    BIND_WHEN_PICKED_UP = 1,
+    BIND_WHEN_EQUIPPED = 2,
+    BIND_WHEN_USE = 3,
 };
 
 struct ItemTemplate {
     uint32 ItemId = 0;
     std::string Name1;   // the real header calls it Name1
     uint32 Class = 15;   // ITEM_CLASS_MISC by default
+    uint32 SubClass = 0;
+    std::int32_t SoundOverrideSubclass = -1;
+    uint32 DisplayInfoID = 0;
+    uint32 Quality = 0;
+    uint32 BuyCount = 1;
+    std::int32_t BuyPrice = 0;
+    uint32 SellPrice = 0;
+    uint32 InventoryType = 0;
+    uint32 AllowableClass = 0xFFFFFFFF;
+    uint32 AllowableRace = 0xFFFFFFFF;
+    uint32 ItemLevel = 1;
+    uint32 RequiredLevel = 0;
+    std::int32_t MaxCount = 0;
+    std::int32_t Stackable = 1;
+    uint32 Bonding = 0;
+    std::string Description;
     uint32 ScriptId = 1; // mirrors item_template.ScriptName; 0 means no script bound
     _Spell Spells[MAX_ITEM_PROTO_SPELLS];
 };
@@ -242,6 +271,26 @@ public:
 };
 class ObjectMgrStub {
     mutable std::unordered_map<uint32, ItemTemplateContainer> store_;
+    // The core keeps a vector indexed by entry; GetItemTemplate reads that, not the map.
+    std::vector<ItemTemplate*> fastStore_;
+    std::unordered_map<std::string, uint32> scriptIds_{ { "PrioCastItemScript", 7 } };
+public:
+    [[nodiscard]] uint32 GetScriptId(char const* name) const {
+        auto it = scriptIds_.find(name ? name : "");
+        return it == scriptIds_.end() ? 0 : it->second;
+    }
+    [[nodiscard]] std::vector<ItemTemplate*> const* GetItemTemplateStoreFast() const { return &fastStore_; }
+    // Test-only: drop a template so a test can start from a server with no row.
+    void EraseItemTemplate(uint32 id) { store_[0].erase(id); fastStore_.assign(1, nullptr); }
+    // Test-only: mirror the store into the entry-indexed vector, as the core does.
+    void RebuildFastStore() {
+        fastStore_.assign(1, nullptr);
+        for (auto const& entry : g_itemIdByName())
+            if (entry.first + 1 > fastStore_.size()) fastStore_.resize(entry.first + 1, nullptr);
+        for (auto const& store : store_)
+            for (auto const& entry : store.second)
+                if (entry.first < fastStore_.size()) fastStore_[entry.first] = const_cast<ItemTemplate*>(&entry.second);
+    }
 public:
     // The real ObjectMgr exposes the whole template map, not a name lookup.
     ItemTemplateContainer const* GetItemTemplateStore() const {
@@ -256,6 +305,9 @@ public:
         return &store;
     }
     ItemTemplate const* GetItemTemplate(uint32 id) const {
+        // The core reads the entry-indexed vector, so a module-registered template is
+        // visible here even though it never came from the item-name registry.
+        if (id < fastStore_.size() && fastStore_[id]) return fastStore_[id];
         auto it = g_itemIdByName().find(id);
         if (it == g_itemIdByName().end()) return nullptr;
         ItemTemplateContainer* store = &store_[0];

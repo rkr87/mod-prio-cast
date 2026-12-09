@@ -626,7 +626,7 @@ for path in lua_module_paths:
         if identifier not in allowed_client_names and american_identifier_pattern.search(identifier): american_identifiers.append((path, identifier))
 check("addon identifiers use British English spellings", not american_identifiers)
 check("Application depends on client capability ports rather than concrete WoW adapters", all(not re.search(r"\bWoW(?:Spell|Unit|Macro|Chat|Runtime)API\b", source) for source in application_sources) and all(name in (addon_root / "App/UseCases/Ports.lua").read_text(encoding="utf-8") for name in ("getUnitIdentity", "unitExists", "getSpellInfo")) and load_position["Data/Remote/ServerRequestService.lua"] < load_position["App/UseCases/Ports.lua"] < load_position["App/Composition/ConfigurePorts.lua"] < load_position["App/EntryPoints/Commands/Lists.lua"])
-application_data_service_pattern = r"\b(?:EnsureListStorage|FindListNameConflict|GetListData|ListCount|SortedListNames|ValidListName|PersistRotationDraft|CreateListSyncMacro|MacroIconFileName|MacroIconList|ListDisplayIcon|MacroBody|ConfigureTriggerSpell|ConfigureTriggerItem|IsConfiguredTriggerSpellKnown|IsConfiguredTriggerItemHeld|EnsureDefaultMacro|ApplyDefaultMacro|ApplyMacroForList|ApplyQueuedMacroUpdate|RefreshConfiguredTriggerMacro|SendServerConditionDiagnostic|SendServerLogLevel)\s*\("
+application_data_service_pattern = r"\b(?:EnsureListStorage|FindListNameConflict|GetListData|ListCount|SortedListNames|ValidListName|PersistRotationDraft|CreateListSyncMacro|MacroIconFileName|MacroIconList|ListDisplayIcon|MacroBody|ConfigureTriggerItem|IsConfiguredTriggerItemHeld|EnsureDefaultMacro|ApplyDefaultMacro|ApplyMacroForList|ApplyQueuedMacroUpdate|RefreshConfiguredTriggerMacro|SendServerConditionDiagnostic|SendServerLogLevel)\s*\("
 composition_source = (addon_root / "App/Composition/ConfigurePorts.lua").read_text(encoding="utf-8")
 input_sources = [p.read_text(encoding="utf-8") for p in (addon_root / "App/EntryPoints").rglob("*.lua")]
 check("Application and Input invoke Data/Network services through outbound ports", all(not re.search(application_data_service_pattern, source) for source in application_sources + input_sources) and all(binding in composition_source for binding in ("get = GetListData", "persist = PersistRotationDraft", "create = CreateListSyncMacro", "sendRotationPayload = SendRotationPayload", "clearTransport = SendClearRotation", "cooldownRemaining = NetworkSyncCooldownRemaining", "isKnown = IsConfiguredTriggerItemHeld")) and "ApplicationPorts.server.sendRotationPayload" in (addon_root / "App/UseCases/RotationSyncUseCases.lua").read_text(encoding="utf-8"))
@@ -948,8 +948,10 @@ check("startup waits quietly for the server trigger instead of reporting a trans
 check("server-details responses configure the spell but do not write the macro outside a sync",
       "EnsureDefaultTriggerMacro()" not in (addon_root / "App/EntryPoints/Events/AddonEvents.lua").read_text(encoding="utf-8")
       and "RefreshTriggerMacroAfterConfiguration" not in (addon_root / "App/UseCases/StartupCoordinator.lua").read_text(encoding="utf-8"))
-check("the carrier spell id is accepted as a trigger item configuration", test_hooks.configureTriggerItem(47322, "Dragonblight Test Spell 02") == True
-      and private_namespace["TRIGGER_ITEM_NAME"] == "Dragonblight Test Spell 02")
+check("the carrier spell is barred from the picker without being castable itself",
+      (test_hooks.setCarrierSpell(47322) is None)
+      and lua.eval('PrioCastTestHooks.isPickerSpellOfferable({ name = "Dragonblight Test Spell 02", id = 47322 })') == False
+      and lua.eval('PrioCastTestHooks.isPickerSpellOfferable({ name = "Mortal Strike", id = 12294 })') == True)
 check("the trigger item configures from the server-supplied name", test_hooks.configureTriggerItem(60010, "PrioCast Rotation") == True
       and private_namespace["TRIGGER_ITEM_ID"] == 60010
       and private_namespace["TRIGGER_MACRO_COMMAND"] == "/use PrioCast Rotation")

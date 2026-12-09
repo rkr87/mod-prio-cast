@@ -2999,13 +2999,34 @@ int main()
               g_casts.size() == 1 && g_casts[0] == 7384);
         check("a zero entry is never the trigger", !PrioCast::Server::IsTriggerItem(0));
 
-        // The shipped SQL must bind the script, or the core never calls OnUse.
+        // The module registers the template itself, so no SQL import is needed.
         {
-            std::ifstream sql("../mod-prio-cast/data/sql/db-world/priocast_trigger_item.sql");
-            std::string text((std::istreambuf_iterator<char>(sql)), std::istreambuf_iterator<char>());
-            check("the trigger item template binds PrioCastItemScript by name",
-                  text.find("`ScriptName`") != std::string::npos
-                  && text.find("'PrioCastItemScript'") != std::string::npos);
+            resetWorld(); resetPlayer(player);
+            sObjectMgr->EraseItemTemplate(60010);   // start from a server with no row
+            check("the module registers the trigger item in memory", PrioCast::Server::RegisterTriggerItem());
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(60010);
+            check("the registered item is visible through the core's entry lookup",
+                  proto && proto->ItemId == 60010 && proto->Name1 == "PrioCast Rotation");
+            check("the registered item binds the item script and the carrier spell",
+                  proto && proto->ScriptId == sObjectMgr->GetScriptId("PrioCastItemScript")
+                  && proto->Spells[0].SpellId == 47322
+                  && proto->Spells[0].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE);
+            check("the registered item is usable by every class and level",
+                  proto && proto->AllowableClass == 0xFFFFFFFF && proto->RequiredLevel == 0
+                  && proto->InventoryType == 0);
+            check("registration is idempotent", PrioCast::Server::RegisterTriggerItem()
+                  && sObjectMgr->GetItemTemplate(60010)->ItemId == 60010);
+
+            // A different configured entry registers under that id instead.
+            sConfigMgr->values["PrioCast.TriggerItemId"] = "60123";
+            LoadPrioCastConfig();
+            check("registration follows the configured item id",
+                  PrioCast::Server::RegisterTriggerItem()
+                  && sObjectMgr->GetItemTemplate(60123)
+                  && sObjectMgr->GetItemTemplate(60123)->ItemId == 60123);
+            sConfigMgr->values.erase("PrioCast.TriggerItemId");
+            LoadPrioCastConfig();
+            sObjectMgr->EraseItemTemplate(60123);
         }
 
         // Auto-grant gives the item, and never duplicates one already carried.
