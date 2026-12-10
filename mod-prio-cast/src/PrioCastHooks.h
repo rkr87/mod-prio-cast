@@ -19,4 +19,7 @@ namespace PrioCast::Server
         bool OnPlayerCanCastItemUseSpell(Player* player, Item* item, SpellCastTargets const& targets, uint8 castCount, uint32 glyphIndex) override;
     };
 
+    // Removes the obsolete pre-item trigger spell from a logging-in player.
+    void RemoveLegacyTriggerSpell(Player* player);
+
 }
