@@ -61,6 +61,59 @@ local function HookBlizzardBags()
 	end
 end
 
+-- Refresh ElvUI 5.x and 6.x bag slots after their own updates.
+local elvFrames = {}
+local function UpdateElvSlot(frame, bag, slot)
+	if type(frame) ~= "table" or type(frame.Bags) ~= "table" then return end
+	local button = frame.Bags[bag] and frame.Bags[bag][slot]
+	local icon = button and SlotIcon(bag, slot)
+	if icon then ApplyIcon(button, icon); button.hasItem = 1 end
+end
+
+local function OnElvSlot(self, frame, bag, slot)
+	if type(frame) == "table" and frame.Bags then UpdateElvSlot(frame, bag, slot)
+	elseif type(self) == "table" and self.Bags then UpdateElvSlot(self, frame, bag) end
+end
+
+local function SweepElvFrame(frame)
+	if type(frame) ~= "table" or type(frame.Bags) ~= "table" then return end
+	if type(frame.UpdateSlot) == "function" and not elvFrames[frame] then
+		hooksecurefunc(frame, "UpdateSlot", OnElvSlot)
+		elvFrames[frame] = true
+	end
+	for bag, slots in pairs(frame.Bags) do
+		if type(slots) == "table" then
+			for slot in pairs(slots) do
+				if type(slot) == "number" then UpdateElvSlot(frame, bag, slot) end
+			end
+		end
+	end
+end
+
+local function SweepElvBags()
+	SweepElvFrame(_G.ElvUI_ContainerFrame)
+	SweepElvFrame(_G.ElvUI_BankContainerFrame)
+	local engine = ElvUI and ElvUI[1]
+	local bags = engine and engine.GetModule and engine:GetModule("Bags", true)
+	if not bags then return end
+	SweepElvFrame(bags.BagFrame)
+	SweepElvFrame(bags.BankFrame)
+	if type(bags.BagFrames) == "table" then
+		for _, frame in pairs(bags.BagFrames) do SweepElvFrame(frame) end
+	end
+	if not hookedFrames.elvBags and type(bags.UpdateSlot) == "function" then
+		hooksecurefunc(bags, "UpdateSlot", OnElvSlot)
+		hookedFrames.elvBags = true
+	end
+	for _, method in ipairs({ "Layout", "OpenBags", "OpenBank" }) do
+		local key = "elv" .. method
+		if not hookedFrames[key] and type(bags[method]) == "function" then
+			hooksecurefunc(bags, method, SweepElvBags)
+			hookedFrames[key] = true
+		end
+	end
+end
+
 -- Match tooltip-driven macros that use this item without changing their actions.
 local function IsTriggerMacro(index)
 	local info = WoWMacroAPI and WoWMacroAPI.getMacroInfo and WoWMacroAPI.getMacroInfo(index)
@@ -106,7 +159,7 @@ local function UpdateLibActionButton(_, button)
 		local actionType, id = GetActionInfo(button._state_action)
 		if IsTriggerAction(actionType, id) then icon = TRIGGER_ITEM_ICON end
 	elseif button._state_type == "item" and button._state_action then
-		if tonumber(button._state_action) == TRIGGER_ITEM_ID then icon = TRIGGER_ITEM_ICON end
+		if (tonumber(button._state_action) or ItemIdFromLink(button._state_action)) == TRIGGER_ITEM_ID then icon = TRIGGER_ITEM_ICON end
 	elseif button._state_type == "macro" and button._state_action then
 		if IsTriggerMacro(button._state_action) then icon = TRIGGER_ITEM_ICON end
 	end
@@ -124,6 +177,9 @@ local function HookLibActionButtons()
 			lab.RegisterCallback(owner, "OnButtonCreated", UpdateLibActionButton)
 			lab.RegisterCallback(owner, "OnButtonContentsChanged", UpdateLibActionButton)
 		end
+		if lab and type(lab.buttonRegistry) == "table" then
+			for button in pairs(lab.buttonRegistry) do UpdateLibActionButton(nil, button) end
+		end
 	end
 end
 
@@ -139,10 +195,14 @@ local function FixTriggerTooltip(tt)
 		local line = _G[ttName .. "TextLeft" .. i]
 		local text = line and line:GetText()
 		if text and text:sub(1, #prefix) == prefix then
-			line:SetText(prefix .. " Activate your saved rotation.")
+			line:SetText(prefix .. " Activate your saved rotation with the PrioCast rotation macro.")
 			if tt.Show then tt:Show() end
-			break
+			return
 		end
+	end
+	if tt.AddLine then
+		tt:AddLine(prefix .. " Activate your saved rotation with the PrioCast rotation macro.")
+		if tt.Show then tt:Show() end
 	end
 end
 
@@ -168,6 +228,7 @@ function GetTriggerItemIcon() return TRIGGER_ITEM_ICON end
 function RefreshTriggerItemIcons()
 	if not TRIGGER_ITEM_ID then return end
 	HookBlizzardBags()
+	SweepElvBags()
 	HookActionBars()
 	HookLibActionButtons()
 	HookTooltips()
@@ -184,5 +245,8 @@ local events = WoWRuntimeAPI.createFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("BAG_UPDATE")
+events:RegisterEvent("BANKFRAME_OPENED")
+events:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
+events:RegisterEvent("UPDATE_MACROS")
 events:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
 events:SetScript("OnEvent", function() RefreshTriggerItemIcons() end)
