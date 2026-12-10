@@ -9,9 +9,6 @@
 #include "Player.h"
 #include "ObjectAccessor.h"
 #include "Duration.h"
-#include "SpellMgr.h"
-#include "SpellInfo.h"
-#include "SharedDefines.h"
 
 namespace PrioCast::Server
 {
@@ -80,24 +77,8 @@ namespace PrioCast::Server
         proto.Spells[0].SpellCategoryCooldown = -1;
     }
 
-    // The client decides whether an item may be used by reading the item's on-use
-    // spell, so the carrier gets the loss-of-control exemptions. Nothing else about
-    // the spell matters: OnUse swallows the cast, so it never executes.
-    void MakeCarrierUsableUnderCc(uint32 carrierSpellId)
-    {
-        SpellInfo const* info = sSpellMgr->GetSpellInfo(carrierSpellId);
-        if (!info)
-        {
-            LOG_ERROR("server.loading", "PrioCast: carrier spell {} is missing from Spell.dbc; the trigger item will be unusable while feared", carrierSpellId);
-            return;
-        }
-        SpellInfo* mutableInfo = const_cast<SpellInfo*>(info);
-        mutableInfo->AttributesEx5 |= SPELL_ATTR5_ALLOW_WHILE_STUNNED | SPELL_ATTR5_ALLOW_WHILE_FLEEING | SPELL_ATTR5_ALLOW_WHILE_CONFUSED;
-    }
-
     // Registers the trigger item in memory at startup, following the configured
-    // entry. An operator-supplied item_template row wins, so a server that already
-    // shipped the row keeps full control of the item's look and text.
+    // entry. Existing rows keep their other properties and use the configured carrier.
     bool RegisterTriggerItem()
     {
         uint32 const itemId = g_triggerItemId.load(std::memory_order_relaxed);
@@ -114,25 +95,25 @@ namespace PrioCast::Server
             return false;
         }
 
+        uint32 const carrierSpellId = g_triggerCarrierSpellId.load(std::memory_order_relaxed);
         ItemTemplateContainer* store = const_cast<ItemTemplateContainer*>(sObjectMgr->GetItemTemplateStore());
         auto it = store->find(itemId);
         if (it != store->end() && it->second.ItemId == itemId && !it->second.Name1.empty())
         {
-            // Operator-owned row: only make sure the script is bound.
+            // The module owns the trigger script and its on-use carrier.
             if (it->second.ScriptId != scriptId)
             {
                 it->second.ScriptId = scriptId;
                 LOG_INFO("server.loading", "PrioCast: bound PrioCastItemScript to existing trigger item {}", itemId);
             }
-            if (it->second.Spells[0].SpellId > 0)
-                MakeCarrierUsableUnderCc(static_cast<uint32>(it->second.Spells[0].SpellId));
+            it->second.Spells[0].SpellId = static_cast<int32>(carrierSpellId);
+            it->second.Spells[0].SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
+            LOG_INFO("server.loading", "PrioCast: trigger item {} uses configured carrier spell {} (existing template)", itemId, carrierSpellId);
             return true;
         }
 
-        uint32 const carrierSpellId = g_triggerCarrierSpellId.load(std::memory_order_relaxed);
         ItemTemplate& proto = (*store)[itemId];
         FillTriggerItemTemplate(proto, itemId, carrierSpellId, scriptId);
-        MakeCarrierUsableUnderCc(carrierSpellId);
 
         // The core resolves item entries through a vector indexed by entry, not the
         // map, so both stores have to hold the template or AddItem cannot find it.
@@ -215,9 +196,8 @@ namespace PrioCast::Server
             return false;
         if (!IsPrioCastEnabled())
             return true;
-        // Returning true stops the core's CastItemUseSpell, so the carrier spell
-        // is never validated against caster auras and never executes.
-        // Deferred like the spell path: never cast from inside the item handler.
+        // The player hook prevents the carrier spell from executing.
+        // Evaluate on the next tick rather than inside the item handler.
         ObjectGuid guid = player->GetGUID();
         player->m_Events.AddEventAtOffset([guid]()
         {

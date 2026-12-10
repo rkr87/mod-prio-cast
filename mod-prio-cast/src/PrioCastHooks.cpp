@@ -1,13 +1,12 @@
-// AzerothCore player lifecycle, spell-cast and item-use hook adapters.
+// AzerothCore player lifecycle and item-use hook adapters.
 #include "PrioCastHooks.h"
 #include "PrioCastInternal.h"
 #include "PrioCastItemTrigger.h"
 
-#include "Duration.h"
-#include "ObjectAccessor.h"
 #include "Player.h"
+#include "ItemTemplate.h"
 #include "Spell.h"
-#include "SpellInfo.h"
+#include "SpellMgr.h"
 
 namespace PrioCast::Server
 {
@@ -25,28 +24,23 @@ namespace PrioCast::Server
         if (player) CleanupPlayerTransientState(player->GetGUID().GetCounter());
     }
 
-    void PrioCastPlayerScript::OnPlayerSpellCast(Player* player, Spell* spell, bool /*skipCheck*/)
+    bool PrioCastPlayerScript::OnPlayerCanCastItemUseSpell(Player* player, Item* item, SpellCastTargets const& /*targets*/, uint8 castCount, uint32 /*glyphIndex*/)
     {
+        if (!player || !item || !IsTriggerItem(item->GetEntry())) return true;
         EnsurePrioCastConfig();
-        if (!spell || !IsPrioCastEnabled()) return;
-        // The trigger item is authoritative; a leftover carrier-spell macro must not
-        // double-evaluate the rotation once the item has taken over.
-        if (g_triggerItemId.load(std::memory_order_relaxed)) return;
-        if (spell->m_spellInfo->Id != g_triggerCarrierSpellId.load(std::memory_order_relaxed)) return;
-
-        ObjectGuid guid = player->GetGUID();
-        player->m_Events.AddEventAtOffset([guid]()
-        {
-            if (Player* current = ObjectAccessor::FindPlayer(guid))
-                EvaluateStoredPayload(current);
-        }, Milliseconds(1));
+        if (ItemTemplate const* proto = item->GetTemplate())
+            if (SpellInfo const* carrier = sSpellMgr->GetSpellInfo(proto->Spells[0].SpellId))
+                Spell::SendCastResult(player, carrier, castCount, SPELL_FAILED_DONT_REPORT);
+        HandleTriggerItemUse(player, item);
+        return false;
     }
 
     PrioCastItemScript::PrioCastItemScript() : ItemScript("PrioCastItemScript") { }
 
     bool PrioCastItemScript::OnUse(Player* player, Item* item, SpellCastTargets const& /*targets*/)
     {
-        EnsurePrioCastConfig();
-        return HandleTriggerItemUse(player, item);
+        (void)player;
+        (void)item;
+        return false;
     }
 }

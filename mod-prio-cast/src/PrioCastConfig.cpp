@@ -18,7 +18,7 @@ namespace PrioCast::Server
     std::atomic<uint32_t> g_maxEntries{ MAX_ENTRIES_HARD };
     std::atomic<uint8_t> g_maxClientDebugLevel{ DEBUG_LEVEL_ERRORS };
     std::atomic<uint32_t> g_triggerItemId{ 60010 };
-    std::atomic<uint32_t> g_triggerCarrierSpellId{ 47322 };
+    std::atomic<uint32_t> g_triggerCarrierSpellId{ 42292 };
     std::atomic<bool> g_triggerItemAutoGrant{ true };
 
 namespace
@@ -138,7 +138,7 @@ namespace
             g_pcConfig.disabled.insert(canonical.empty() ? name : canonical);
         }
         g_triggerItemId.store(static_cast<uint32>(sConfigMgr->GetOption<uint32>("PrioCast.TriggerItemId", 60010)));
-        g_triggerCarrierSpellId.store(static_cast<uint32>(sConfigMgr->GetOption<uint32>("PrioCast.TriggerCarrierSpellId", 47322)));
+        g_triggerCarrierSpellId.store(static_cast<uint32>(sConfigMgr->GetOption<uint32>("PrioCast.TriggerCarrierSpellId", 42292)));
         g_triggerItemAutoGrant.store(sConfigMgr->GetOption<bool>("PrioCast.TriggerItemAutoGrant", true));
 
         std::vector<std::string> disabledNames(g_pcConfig.disabled.begin(), g_pcConfig.disabled.end());

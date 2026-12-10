@@ -17,7 +17,7 @@ namespace PrioCast::Server
         PrioCastPlayerScript();
         void OnPlayerLogin(Player* player) override;
         void OnPlayerLogout(Player* player) override;
-        void OnPlayerSpellCast(Player* player, Spell* spell, bool skipCheck) override;
+        bool OnPlayerCanCastItemUseSpell(Player* player, Item* item, SpellCastTargets const& targets, uint8 castCount, uint32 glyphIndex) override;
     };
 
     // Routes use of the configured trigger item into the evaluator.
