@@ -7,7 +7,7 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
-local TRIGGER_ITEM_ICON = "Interface\\Icons\\INV_Misc_Book_08"
+local TRIGGER_ITEM_ICON = [[Interface\Icons\INV_Misc_Book_08]]
 local TRIGGER_ITEM_ID = nil
 local hookedFrames, hookedActionButtons, hookedLab = {}, false, {}
 
@@ -45,22 +45,48 @@ local function UpdateContainerFrame(frame)
 end
 
 local function HookBlizzardBags()
-	if hookedFrames.blizzard then return end
-	hookedFrames.blizzard = true
-	if ContainerFrame_Update then hooksecurefunc("ContainerFrame_Update", UpdateContainerFrame) end
-	if ContainerFrame_UpdateCooldown then hooksecurefunc("ContainerFrame_UpdateCooldown", UpdateContainerFrame) end
-	if BankFrameItemButton_Update then
+	if not hookedFrames.container and ContainerFrame_Update then
+		hooksecurefunc("ContainerFrame_Update", UpdateContainerFrame)
+		hookedFrames.container = true
+	end
+	if not hookedFrames.cooldown and ContainerFrame_UpdateCooldown then
+		hooksecurefunc("ContainerFrame_UpdateCooldown", UpdateContainerFrame)
+		hookedFrames.cooldown = true
+	end
+	if not hookedFrames.bank and BankFrameItemButton_Update then
+		hookedFrames.bank = true
 		hooksecurefunc("BankFrameItemButton_Update", function(button)
 			if button and not button.isBag then ApplyIcon(button, SlotIcon(BANK_CONTAINER, button:GetID())) end
 		end)
 	end
 end
 
+-- Match tooltip-driven macros that use this item without changing their actions.
+local function IsTriggerMacro(index)
+	local info = WoWMacroAPI and WoWMacroAPI.getMacroInfo and WoWMacroAPI.getMacroInfo(index)
+	local body = info and info.body
+	if type(body) ~= "string" or not body:lower():match("#showtooltip%s*[\r\n]") then return false end
+	for line in body:gmatch("[^\r\n]+") do
+		local value = line:match("^%s*/[uU][sS][eE]%s+(.+)$")
+		if value then
+			value = value:gsub("%b[]", ""):match("^%s*(.-)%s*$")
+			if tonumber(value) == TRIGGER_ITEM_ID or value:lower() == ("item:" .. TRIGGER_ITEM_ID)
+				or (TRIGGER_ITEM_NAME and value:lower() == TRIGGER_ITEM_NAME:lower()) then return true end
+		end
+	end
+	return false
+end
+
+local function IsTriggerAction(actionType, id)
+	return (actionType == "item" and tonumber(id) == TRIGGER_ITEM_ID)
+		or (actionType == "macro" and IsTriggerMacro(id))
+end
+
 -- Default action bars: recompute the icon whenever the button's action changes.
 local function UpdateActionButton(button)
 	if not button or not button.action or not GetActionInfo or not TRIGGER_ITEM_ID then return end
 	local actionType, id = GetActionInfo(button.action)
-	if actionType ~= "item" or id ~= TRIGGER_ITEM_ID then return end
+	if not IsTriggerAction(actionType, id) then return end
 	local tex = button.icon or (button.GetName and _G[button:GetName() .. "Icon"])
 	if tex and tex.SetTexture then tex:SetTexture(TRIGGER_ITEM_ICON); tex:Show() end
 end
@@ -78,9 +104,11 @@ local function UpdateLibActionButton(_, button)
 	local icon
 	if button._state_type == "action" and button._state_action then
 		local actionType, id = GetActionInfo(button._state_action)
-		if actionType == "item" and id == TRIGGER_ITEM_ID then icon = TRIGGER_ITEM_ICON end
+		if IsTriggerAction(actionType, id) then icon = TRIGGER_ITEM_ICON end
 	elseif button._state_type == "item" and button._state_action then
 		if tonumber(button._state_action) == TRIGGER_ITEM_ID then icon = TRIGGER_ITEM_ICON end
+	elseif button._state_type == "macro" and button._state_action then
+		if IsTriggerMacro(button._state_action) then icon = TRIGGER_ITEM_ICON end
 	end
 	if icon then button.icon:SetTexture(icon); button.icon:Show() end
 end
@@ -147,6 +175,9 @@ function RefreshTriggerItemIcons()
 		local frame = _G["ContainerFrame" .. i]
 		if frame and frame.IsShown and frame:IsShown() then UpdateContainerFrame(frame) end
 	end
+	for _, prefix in ipairs({ "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton", "MultiBarLeftButton" }) do
+		for i = 1, 12 do UpdateActionButton(_G[prefix .. i]) end
+	end
 end
 
 local events = WoWRuntimeAPI.createFrame("Frame")
@@ -154,6 +185,4 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("BAG_UPDATE")
 events:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
-events:SetScript("OnEvent", function(_, event)
-	if event == "ACTIONBAR_SLOT_CHANGED" then HookActionBars() else RefreshTriggerItemIcons() end
-end)
+events:SetScript("OnEvent", function() RefreshTriggerItemIcons() end)
