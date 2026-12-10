@@ -1365,5 +1365,4 @@ void AddPrioCastScripts()
     new PrioCast::Server::PrioCastCommand();
     new PrioCast::Server::PrioCastWorldScript();
     new PrioCast::Server::PrioCastPlayerScript();
-    new PrioCast::Server::PrioCastItemScript();
 }

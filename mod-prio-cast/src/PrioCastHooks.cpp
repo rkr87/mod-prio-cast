@@ -35,12 +35,4 @@ namespace PrioCast::Server
         return false;
     }
 
-    PrioCastItemScript::PrioCastItemScript() : ItemScript("PrioCastItemScript") { }
-
-    bool PrioCastItemScript::OnUse(Player* player, Item* item, SpellCastTargets const& /*targets*/)
-    {
-        (void)player;
-        (void)item;
-        return false;
-    }
 }

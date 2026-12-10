@@ -45,7 +45,7 @@ namespace PrioCast::Server
     // Builds the template the module registers itself, so no SQL import is needed.
     // Only what the use path and the client packet actually read is set; the rest
     // keeps ItemTemplate's zero defaults.
-    void FillTriggerItemTemplate(ItemTemplate& proto, uint32 itemId, uint32 carrierSpellId, uint32 scriptId)
+    void FillTriggerItemTemplate(ItemTemplate& proto, uint32 itemId, uint32 carrierSpellId)
     {
         proto = ItemTemplate{};
         proto.ItemId = itemId;
@@ -66,9 +66,8 @@ namespace PrioCast::Server
         proto.Stackable = 1;                // one per player; auto-grant never duplicates
         proto.Bonding = BIND_WHEN_PICKED_UP;   // soulbound, so it cannot be traded away
         proto.Description = "Use to run your saved rotation.";
-        proto.ScriptId = scriptId;
-        // The carrier spell gives the client something concrete to send. It never
-        // executes: OnUse swallows the cast before CastItemUseSpell runs.
+        proto.ScriptId = 0;
+        // The player hook intercepts the carrier before it executes.
         proto.Spells[0].SpellId = static_cast<int32>(carrierSpellId);
         proto.Spells[0].SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
         proto.Spells[0].SpellCharges = 0;
@@ -88,24 +87,13 @@ namespace PrioCast::Server
             return false;
         }
 
-        uint32 const scriptId = sObjectMgr->GetScriptId("PrioCastItemScript");
-        if (!scriptId)
-        {
-            LOG_ERROR("server.loading", "PrioCast: script name PrioCastItemScript is unregistered; the trigger item cannot fire");
-            return false;
-        }
-
         uint32 const carrierSpellId = g_triggerCarrierSpellId.load(std::memory_order_relaxed);
         ItemTemplateContainer* store = const_cast<ItemTemplateContainer*>(sObjectMgr->GetItemTemplateStore());
         auto it = store->find(itemId);
         if (it != store->end() && it->second.ItemId == itemId && !it->second.Name1.empty())
         {
-            // The module owns the trigger script and its on-use carrier.
-            if (it->second.ScriptId != scriptId)
-            {
-                it->second.ScriptId = scriptId;
-                LOG_INFO("server.loading", "PrioCast: bound PrioCastItemScript to existing trigger item {}", itemId);
-            }
+            // The player hook owns this item; clear any stale item-script binding.
+            it->second.ScriptId = 0;
             it->second.Spells[0].SpellId = static_cast<int32>(carrierSpellId);
             it->second.Spells[0].SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
             LOG_INFO("server.loading", "PrioCast: trigger item {} uses configured carrier spell {} (existing template)", itemId, carrierSpellId);
@@ -113,7 +101,7 @@ namespace PrioCast::Server
         }
 
         ItemTemplate& proto = (*store)[itemId];
-        FillTriggerItemTemplate(proto, itemId, carrierSpellId, scriptId);
+        FillTriggerItemTemplate(proto, itemId, carrierSpellId);
 
         // The core resolves item entries through a vector indexed by entry, not the
         // map, so both stores have to hold the template or AddItem cannot find it.
@@ -147,11 +135,6 @@ namespace PrioCast::Server
         // Training-cost text would be appended to the tooltip for these classes only.
         if (HasTrainingText(proto))
             LOG_WARN("server.loading", "PrioCast: trigger item {} uses class {}; the tooltip may show training text", itemId, proto->Class);
-        // The core only calls OnUse for the script bound to the item's ScriptId, so an
-        // item without ScriptName is inert however correct everything else is.
-        if (!proto->ScriptId)
-            LOG_ERROR("server.loading", "PrioCast: trigger item {} has no ScriptName; set it to PrioCastItemScript or presses will do nothing", itemId);
-
         if (!player->AddItem(itemId, 1))
         {
             LOG_ERROR("server.loading", "PrioCast: could not add trigger item {} to player {}", itemId, player->GetName());

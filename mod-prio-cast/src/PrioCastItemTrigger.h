@@ -26,7 +26,7 @@ namespace PrioCast::Server
     // enabled; otherwise reports the requirement to the player and returns false.
     bool EnsureTriggerItemForSync(Player* player);
 
-    // ItemScript::OnUse adapter: evaluates the stored rotation and swallows the cast.
+    // Evaluates the stored rotation after the player hook intercepts item use.
     // Returns false for any item that is not the trigger.
     bool HandleTriggerItemUse(Player* player, Item* item);
 }
