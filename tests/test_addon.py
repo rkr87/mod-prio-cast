@@ -4182,6 +4182,73 @@ check("the spell column is wide enough for a long item name and never wraps",
 check("item rows are usable only while owned or equipped",
       lua.eval('__itemKnownEquipped == true and __itemKnownBagged == true and __itemKnownAbsent == false') == True)
 
+
+# Exercise item and macro icon hooks with WotLK-shaped frames and late bag APIs.
+icon_lua = LuaRuntime(unpack_returned_tuples=True)
+icon_lua.execute(r"""
+if not setfenv then
+    function setfenv(level, environment)
+        local target = type(level) == "function" and level or debug.getinfo(level + 1, "f").func
+        local i = 1
+        while true do
+            local name = debug.getupvalue(target, i)
+            if not name then break end
+            if name == "_ENV" then
+                local function env() return environment end
+                debug.upvaluejoin(target, i, env, 1)
+                break
+            end
+            i = i + 1
+        end
+        return target
+    end
+end
+hooks = {}
+function hooksecurefunc(name, callback) hooks[name] = callback end
+function ActionButton_Update() end
+function GetActionInfo(slot)
+    if slot == 1 then return "macro", 1 end
+    if slot == 2 then return "macro", 2 end
+    if slot == 3 then return "item", 60010 end
+    if slot == 4 then return "macro", 3 end
+end
+function GetContainerItemLink(bag, slot)
+    if bag == 0 and slot == 1 then return "|Hitem:60010:0|h[PrioCast Rotation]|h" end
+end
+function SetItemButtonTexture(button, icon) button.setTexture = icon end
+local function texture()
+    return { SetTexture = function(self, value) self.value = value end, Show = function() end }
+end
+ContainerFrame1 = { size = 1, GetID = function() return 0 end,
+    GetName = function() return "ContainerFrame1" end, IsShown = function() return true end }
+ContainerFrame1Item1 = { GetID = function() return 1 end, iconTexture = texture() }
+ActionButton1 = { action = 1, icon = texture() }
+ActionButton2 = { action = 2, icon = texture() }
+ActionButton3 = { action = 3, icon = texture() }
+ActionButton4 = { action = 4, icon = texture() }
+icon_ns = setmetatable({
+    TRIGGER_ITEM_NAME = "PrioCast Rotation",
+    WoWMacroAPI = { getMacroInfo = function(index)
+        if index == 1 then return { body = "#showtooltip\n/use PrioCast Rotation" } end
+        if index == 2 then return { body = "#showtooltip\n/use Healthstone" } end
+        if index == 3 then return { body = "#showtooltip Healthstone\n/use PrioCast Rotation" } end
+    end },
+    WoWUIAPI = { getTooltip = function() return nil end },
+    WoWRuntimeAPI = { createFrame = function()
+        return { RegisterEvent = function() end, SetScript = function() end }
+    end },
+}, { __index = _G })
+""")
+icon_chunk = (addon_root / "Data/Client/TriggerItemIcon.lua").read_text(encoding="utf-8")
+icon_lua.execute("return function(...)\n" + icon_chunk + "\nend")("PrioCast", icon_lua.globals().icon_ns)
+icon_lua.execute('icon_ns.SetTriggerItemId(60010); ContainerFrame_Update = function() end; icon_ns.RefreshTriggerItemIcons()')
+check("trigger bag hook retries when the default bag API loads late",
+      icon_lua.eval('hooks.ContainerFrame_Update ~= nil and ContainerFrame1Item1.iconTexture.value == "Interface\\\\Icons\\\\INV_Misc_Book_08"'))
+check("tooltip-driven trigger macros and item actions show the book icon",
+      icon_lua.eval('ActionButton1.icon.value == ActionButton3.icon.value and ActionButton1.icon.value ~= nil'))
+check("other macros and explicit tooltip icons are left alone",
+      icon_lua.eval('ActionButton2.icon.value == nil and ActionButton4.icon.value == nil'))
+
 if FAILURES:
     print("ADDON WIRE TEST FAILED:", len(FAILURES))
     sys.exit(1)
