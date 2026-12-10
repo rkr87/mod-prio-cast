@@ -3026,12 +3026,15 @@ int main()
             sObjectMgr->SetOnUseSpell(60010, 47322);
             sObjectMgr->GetItemTemplateStore();
             sObjectMgr->RebuildFastStore();
+            sObjectMgr->SetDisplayInfo(60010, 8026);   // stale display copied from a healthstone row
             check("existing template initially has the old carrier",
                   sObjectMgr->GetItemTemplate(60010)->Spells[0].SpellId == 47322);
             check("registration updates an existing trigger template", PrioCast::Server::RegisterTriggerItem());
             check("existing template uses the configured carrier through the core lookup",
                   sObjectMgr->GetItemTemplate(60010)->Spells[0].SpellId == 42292
                   && sObjectMgr->GetItemTemplate(60010)->Spells[0].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE);
+            check("registration rewrites a stale display to the book display info",
+                  sObjectMgr->GetItemTemplate(60010)->DisplayInfoID == 2757);
             sObjectMgr->SetOnUseSpell(60010, 42292);
             g_itemIdByName().erase(60010);
             sObjectMgr->EraseItemTemplate(60010);   // start from a server with no row
@@ -3047,6 +3050,8 @@ int main()
             check("the registered item is usable by every class and level",
                   proto && proto->AllowableClass == 0xFFFFFFFF && proto->RequiredLevel == 0
                   && proto->InventoryType == 0);
+            check("the registered item uses the book display info",
+                  proto && proto->DisplayInfoID == 2757);
             check("registration is idempotent", PrioCast::Server::RegisterTriggerItem()
                   && sObjectMgr->GetItemTemplate(60010)->ItemId == 60010);
 
@@ -3071,6 +3076,16 @@ int main()
         check("the granted item is carried once", player.GetItemCount(60010) == 1);
         check("syncing with the item carried needs no re-grant",
               PrioCast::Server::EnsureTriggerItemForSync(&player));
+
+        // Login unlearns the obsolete pre-item trigger spell.
+        resetWorld(); resetPlayer(player);
+        check("the test player still knows the legacy trigger spell", player.HasSpell(47322));
+        PrioCastPlayerScript loginScript;
+        loginScript.OnPlayerLogin(&player);
+        check("login removes the obsolete trigger spell from the spellbook",
+              !player.HasSpell(47322)
+              && std::any_of(player.removedSpells.begin(), player.removedSpells.end(),
+                             [](uint32 s) { return s == 47322; }));
 
         // Sync refuses when the item is missing and auto-grant is off.
         resetPlayer(player); player.items.clear();

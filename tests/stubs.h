@@ -323,6 +323,11 @@ public:
     // is recorded separately and reapplied there; otherwise SetOnUseSpell would
     // be wiped by the next store rebuild.
     std::unordered_map<uint32, uint32> onUseSpells_;
+    // Test-only: give a stored template a display id, like a stale SQL row.
+    void SetDisplayInfo(uint32 id, uint32 displayId) {
+        auto it = store_[0].find(id);
+        if (it != store_[0].end()) it->second.DisplayInfoID = displayId;
+    }
     void SetOnUseSpell(uint32 id, uint32 spellId) {
         onUseSpells_[id] = spellId;
         auto it = store_[0].find(id);
@@ -708,6 +713,11 @@ public:
     StubSpellHistory* GetSpellHistory() { return &spellHistory; }
     StubSpellHistory const* GetSpellHistory() const { return &spellHistory; }
     bool HasSpell(uint32 id) const { return known.count(id) != 0; }
+    std::vector<uint32> removedSpells;
+    void removeSpell(uint32 spellId, uint8, bool, bool = true) {
+        removedSpells.push_back(spellId);
+        known.erase(spellId);
+    }
     bool HasSpellCooldown(uint32 id) const { return onCd.count(id) != 0; }
     // the module calls player->CastSpell(targets, info, nullptr, TRIGGERED_NONE)
     SpellCastResult CastSpell(SpellCastTargets const& t, SpellInfo const* info, CustomSpellValues const*, TriggerCastFlags) {
