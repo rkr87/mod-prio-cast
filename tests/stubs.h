@@ -273,7 +273,7 @@ class ObjectMgrStub {
     mutable std::unordered_map<uint32, ItemTemplateContainer> store_;
     // The core keeps a vector indexed by entry; GetItemTemplate reads that, not the map.
     std::vector<ItemTemplate*> fastStore_;
-    std::unordered_map<std::string, uint32> scriptIds_{ { "PrioCastItemScript", 7 } };
+    std::unordered_map<std::string, uint32> scriptIds_;
 public:
     [[nodiscard]] uint32 GetScriptId(char const* name) const {
         auto it = scriptIds_.find(name ? name : "");

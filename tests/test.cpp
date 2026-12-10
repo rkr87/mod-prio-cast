@@ -26,12 +26,9 @@ static void simulateTrigger(Player& p) {
     if (!p.ownedItem(itemId)) return;
     // Resolve through the player so the Item points at the real template.
     Item* item = p.GetItemByEntry(itemId);
-    PrioCastItemScript script;
     SpellCastTargets targets;
-    if (!script.OnUse(&p, item, targets)) {
-        PrioCastPlayerScript playerScript;
-        playerScript.OnPlayerCanCastItemUseSpell(&p, item, targets, 1, 0);
-    }
+    PrioCastPlayerScript playerScript;
+    playerScript.OnPlayerCanCastItemUseSpell(&p, item, targets, 1, 0);
     p.m_Events.RunAll();   // the 1 ms deferral fires here
 }
 static std::string GetStoredForTest(Player& p) { return GetStoredPayload(p.GetGUID().GetCounter()); }
@@ -2976,7 +2973,7 @@ int main()
         check("plain spell rows still cast the spell", g_casts.size() == 1 && player.itemUseCasts.empty());
     }
 
-    // --- Test 60: the trigger item runs the stored rotation through ItemScript::OnUse.
+    // --- Test 60: the trigger item runs the stored rotation through the player hook.
     {
         resetWorld(); resetPlayer(player);
 
@@ -2989,12 +2986,10 @@ int main()
 
         resetWorld(); resetPlayer(player);
         {
-            PrioCastItemScript itemScript;
             PrioCastPlayerScript playerScript;
             SpellCastTargets targets;
             Item* item = player.GetItemByEntry(60010);
             g_sentCastResults.clear();
-            check("item script forwards the trigger to the cast-count hook", !itemScript.OnUse(&player, item, targets));
             check("trigger hook prevents the real carrier cast", !playerScript.OnPlayerCanCastItemUseSpell(&player, item, targets, 37, 0));
             check("trigger replies silently with the actual carrier and cast count",
                   g_sentCastResults.size() == 1 && g_sentCastResults[0].player == &player
@@ -3041,14 +3036,13 @@ int main()
             g_itemIdByName().erase(60010);
             sObjectMgr->EraseItemTemplate(60010);   // start from a server with no row
             g_spellInfos[42292].AttributesEx5 = 0;
-            check("the module registers the trigger item in memory", PrioCast::Server::RegisterTriggerItem());
+            check("the module registers the trigger item without any database script name", PrioCast::Server::RegisterTriggerItem());
             check("registration does not alter the real trinket spell", g_spellInfos[42292].AttributesEx5 == 0);
             ItemTemplate const* proto = sObjectMgr->GetItemTemplate(60010);
             check("the registered item is visible through the core's entry lookup",
                   proto && proto->ItemId == 60010 && proto->Name1 == "PrioCast Rotation");
-            check("the registered item binds the item script and the carrier spell",
-                  proto && proto->ScriptId == sObjectMgr->GetScriptId("PrioCastItemScript")
-                  && proto->Spells[0].SpellId == 42292
+            check("the registered item needs no item script and uses the carrier spell",
+                  proto && proto->ScriptId == 0 && proto->Spells[0].SpellId == 42292
                   && proto->Spells[0].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE);
             check("the registered item is usable by every class and level",
                   proto && proto->AllowableClass == 0xFFFFFFFF && proto->RequiredLevel == 0
