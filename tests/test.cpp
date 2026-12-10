@@ -28,7 +28,10 @@ static void simulateTrigger(Player& p) {
     Item* item = p.GetItemByEntry(itemId);
     PrioCastItemScript script;
     SpellCastTargets targets;
-    script.OnUse(&p, item, targets);
+    if (!script.OnUse(&p, item, targets)) {
+        PrioCastPlayerScript playerScript;
+        playerScript.OnPlayerCanCastItemUseSpell(&p, item, targets, 1, 0);
+    }
     p.m_Events.RunAll();   // the 1 ms deferral fires here
 }
 static std::string GetStoredForTest(Player& p) { return GetStoredPayload(p.GetGUID().GetCounter()); }
@@ -139,10 +142,12 @@ int main()
 {
     std::printf("PrioCast runtime tests\n");
     regSpell(5308); regSpell(12294); regSpell(34428); regSpell(7384); regSpell(13655); regSpell(2457, true); regSpell(9999, true);
-    regSpell(47322);   // the trigger spell (unused Blizzard test spell)
+    regSpell(47322);
+    regSpell(42292);   // experimental item carrier
     regSpell(7777, false, {6});        // one-effect "Rend-like"
     regSpell(8888, false, {6, 10});    // two-effect spell
     seedSpellNames();
+    RegisterItem(18834, "Insignia of the Horde");
     RegisterItem(6948, "Hearthstone");
     RegisterItem(5512, "Healthstone");
     RegisterItem(40483, "Gnomish Lightning Generator");
@@ -155,7 +160,7 @@ int main()
     sObjectMgr->SetOnUseSpell(42643, 67670);
     sObjectMgr->SetOnUseSpell(40483, 67826);
     sObjectMgr->SetOnUseSpell(22829, 27235);
-    sObjectMgr->SetOnUseSpell(60010, 47322);    // carrier spell; never cast
+    sObjectMgr->SetOnUseSpell(60010, 42292);    // carrier spell; never cast
 
     PrioCastCommand cmd;
     Player player;
@@ -1529,7 +1534,7 @@ int main()
         if (m.find(std::string("max-addon-version: ") + MAX_ADDON_VERSION) != std::string::npos) sawMaxAddonVersion = true;
         if (m.find("trigger-item-id: 60010") != std::string::npos) sawTriggerItem = true;
         if (m.find("trigger-item-name: PrioCast Rotation") != std::string::npos) sawTriggerName = true;
-        if (m.find("trigger-carrier-spell-id: 47322") != std::string::npos) sawCarrier = true;
+        if (m.find("trigger-carrier-spell-id: 42292") != std::string::npos) sawCarrier = true;
     }
     check("init returns the saved name and raw rotation", g_msgs.size() >= 7
         && g_msgs[0].find("details: name=Warrior_Main; bytes=5; parts=1") != std::string::npos
@@ -1600,12 +1605,12 @@ int main()
         resetWorld(); resetPlayer(player);
         g_spellInfos[2018].Id = 2018;                  // Blacksmithing
         g_spellInfos[818].Id = 818;                    // Basic Campfire
-        g_spellInfos[47322].Id = 47322;                // the action-bar trigger
+        g_spellInfos[42292].Id = 42292;                // the item carrier
         g_spellInfos[5308].Id = 5308;                  // a real rotation spell
         g_spellInfos[12345].Id = 12345;
         g_spellInfos[12345].passive = true;            // unlearnt passive
         g_msgs.clear();
-        SendTaggedPCCommand(cmd, &h, "set - ~2018|~818|~47322|~12345|~5308");
+        SendTaggedPCCommand(cmd, &h, "set - ~2018|~818|~42292|~12345|~5308");
         check("profession, campfire, trigger and passive rows are dropped, the real spell is kept",
               GetStoredParsedPayload(player.GetGUID().GetCounter())
               && GetStoredParsedPayload(player.GetGUID().GetCounter())->entries.size() == 1
@@ -2976,11 +2981,32 @@ int main()
         resetWorld(); resetPlayer(player);
 
         // The carrier spell must never be offered by the picker as a rotation row.
-        regSpell(47322);
+        regSpell(42292);
         check("the carrier spell is rejected as a non-rotation row",
-              PrioCast::Server::IsNonRotationSpellRow(47322));
+              PrioCast::Server::IsNonRotationSpellRow(42292));
         check("an ordinary rotation spell is still a rotation row",
               !PrioCast::Server::IsNonRotationSpellRow(5308));
+
+        resetWorld(); resetPlayer(player);
+        {
+            PrioCastItemScript itemScript;
+            PrioCastPlayerScript playerScript;
+            SpellCastTargets targets;
+            Item* item = player.GetItemByEntry(60010);
+            g_sentCastResults.clear();
+            check("item script forwards the trigger to the cast-count hook", !itemScript.OnUse(&player, item, targets));
+            check("trigger hook prevents the real carrier cast", !playerScript.OnPlayerCanCastItemUseSpell(&player, item, targets, 37, 0));
+            check("trigger replies silently with the actual carrier and cast count",
+                  g_sentCastResults.size() == 1 && g_sentCastResults[0].player == &player
+                  && g_sentCastResults[0].spellId == 42292 && g_sentCastResults[0].count == 37
+                  && g_sentCastResults[0].result == SPELL_FAILED_DONT_REPORT);
+            player.m_Events.RunAll();
+            player.items[18834] = 1;
+            Item* other = player.GetItemByEntry(18834);
+            check("other items pass through without a synthetic failure",
+                  other && playerScript.OnPlayerCanCastItemUseSpell(&player, other, targets, 38, 0)
+                  && g_sentCastResults.size() == 1);
+        }
 
         // Using the trigger item runs the stored rotation through the item path.
         resetWorld(); resetPlayer(player);
@@ -3002,14 +3028,27 @@ int main()
         // The module registers the template itself, so no SQL import is needed.
         {
             resetWorld(); resetPlayer(player);
+            sObjectMgr->SetOnUseSpell(60010, 47322);
+            sObjectMgr->GetItemTemplateStore();
+            sObjectMgr->RebuildFastStore();
+            check("existing template initially has the old carrier",
+                  sObjectMgr->GetItemTemplate(60010)->Spells[0].SpellId == 47322);
+            check("registration updates an existing trigger template", PrioCast::Server::RegisterTriggerItem());
+            check("existing template uses the configured carrier through the core lookup",
+                  sObjectMgr->GetItemTemplate(60010)->Spells[0].SpellId == 42292
+                  && sObjectMgr->GetItemTemplate(60010)->Spells[0].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE);
+            sObjectMgr->SetOnUseSpell(60010, 42292);
+            g_itemIdByName().erase(60010);
             sObjectMgr->EraseItemTemplate(60010);   // start from a server with no row
+            g_spellInfos[42292].AttributesEx5 = 0;
             check("the module registers the trigger item in memory", PrioCast::Server::RegisterTriggerItem());
+            check("registration does not alter the real trinket spell", g_spellInfos[42292].AttributesEx5 == 0);
             ItemTemplate const* proto = sObjectMgr->GetItemTemplate(60010);
             check("the registered item is visible through the core's entry lookup",
                   proto && proto->ItemId == 60010 && proto->Name1 == "PrioCast Rotation");
             check("the registered item binds the item script and the carrier spell",
                   proto && proto->ScriptId == sObjectMgr->GetScriptId("PrioCastItemScript")
-                  && proto->Spells[0].SpellId == 47322
+                  && proto->Spells[0].SpellId == 42292
                   && proto->Spells[0].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE);
             check("the registered item is usable by every class and level",
                   proto && proto->AllowableClass == 0xFFFFFFFF && proto->RequiredLevel == 0
@@ -3027,6 +3066,7 @@ int main()
             sConfigMgr->values.erase("PrioCast.TriggerItemId");
             LoadPrioCastConfig();
             sObjectMgr->EraseItemTemplate(60123);
+            g_itemIdByName()[60010] = "PrioCast Rotation";
         }
 
         // Auto-grant gives the item, and never duplicates one already carried.

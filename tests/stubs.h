@@ -174,7 +174,7 @@ public:
         return static_cast<int>(ManaCost);
     }
 };
-static std::unordered_map<uint32, SpellInfo> g_spellInfos;
+inline std::unordered_map<uint32, SpellInfo> g_spellInfos;
 static std::unordered_map<uint32, SpellCastResult> g_probe;   // id -> forced CheckCast result
 static std::unordered_map<uint32, SpellCastResult> g_forcedCast;   // id -> result the "real" CastSpell reports
 
@@ -295,9 +295,10 @@ public:
     // The real ObjectMgr exposes the whole template map, not a name lookup.
     ItemTemplateContainer const* GetItemTemplateStore() const {
         ItemTemplateContainer& store = store_[0];
-        store.clear();
         for (auto const& entry : g_itemIdByName()) {
-            ItemTemplate& t = store[entry.first];
+            auto [it, inserted] = store.try_emplace(entry.first);
+            if (!inserted) continue;
+            ItemTemplate& t = it->second;
             t.ItemId = entry.first;
             t.Name1 = entry.second;
             ApplyTrigger(t);
@@ -322,7 +323,11 @@ public:
     // is recorded separately and reapplied there; otherwise SetOnUseSpell would
     // be wiped by the next store rebuild.
     std::unordered_map<uint32, uint32> onUseSpells_;
-    void SetOnUseSpell(uint32 id, uint32 spellId) { onUseSpells_[id] = spellId; }
+    void SetOnUseSpell(uint32 id, uint32 spellId) {
+        onUseSpells_[id] = spellId;
+        auto it = store_[0].find(id);
+        if (it != store_[0].end()) ApplyTrigger(it->second);
+    }
     void ApplyTrigger(ItemTemplate& t) const {
         auto it = onUseSpells_.find(t.ItemId);
         if (it == onUseSpells_.end()) return;
@@ -476,11 +481,17 @@ public:
 
 class CustomSpellValues {};
 
+struct StubCastResult { Player* player; uint32 spellId; uint8 count; SpellCastResult result; };
+inline std::vector<StubCastResult> g_sentCastResults;
+
 // Spell stub with scriptable probe result (mirrors core: no client packets, no state consumed)
 class Spell {
 public:
     Spell(Unit* caster, SpellInfo const* info, TriggerCastFlags, ObjectGuid)
         : m_caster(caster), m_spellInfo(info) {}
+    static void SendCastResult(Player* player, SpellInfo const* info, uint8 count, SpellCastResult result) {
+        g_sentCastResults.push_back({player, info ? info->Id : 0, count, result});
+    }
     void InitExplicitTargets(SpellCastTargets const& t) { m_targets = t; g_lastProbeTarget = t.unitTarget; }
     void LoadScripts() {}
     SpellCastResult CheckCast(bool /*strict*/) const {
