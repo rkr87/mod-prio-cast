@@ -38,7 +38,8 @@ namespace PrioCast::Server
 
     namespace
     {
-        constexpr uint32 TRIGGER_ITEM_DISPLAY_ID = 6333;   // INV_Misc_Book_08, replaced client-side
+        // Display 2757 (Moldy/Reconstructed Tome) carries the INV_Misc_Book_08 icon.
+        constexpr uint32 TRIGGER_ITEM_DISPLAY_ID = 2757;
         constexpr uint32 ITEM_CLASS_MISC = 15;
     }
 
@@ -96,6 +97,7 @@ namespace PrioCast::Server
             it->second.ScriptId = 0;
             it->second.Spells[0].SpellId = static_cast<int32>(carrierSpellId);
             it->second.Spells[0].SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
+            it->second.DisplayInfoID = TRIGGER_ITEM_DISPLAY_ID;
             LOG_INFO("server.loading", "PrioCast: trigger item {} uses configured carrier spell {} (existing template)", itemId, carrierSpellId);
             return true;
         }
