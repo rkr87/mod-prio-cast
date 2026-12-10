@@ -4204,7 +4204,10 @@ if not setfenv then
     end
 end
 hooks = {}
-function hooksecurefunc(name, callback) hooks[name] = callback end
+function hooksecurefunc(target, name, callback)
+    if type(target) == "string" then hooks[target] = name
+    else target.hooks = target.hooks or {}; target.hooks[name] = callback end
+end
 function ActionButton_Update() end
 function GetActionInfo(slot)
     if slot == 1 then return "macro", 1 end
@@ -4226,6 +4229,21 @@ ActionButton1 = { action = 1, icon = texture() }
 ActionButton2 = { action = 2, icon = texture() }
 ActionButton3 = { action = 3, icon = texture() }
 ActionButton4 = { action = 4, icon = texture() }
+elvSlot = { iconTexture = texture() }
+elvFrame = { Bags = { [0] = { [1] = elvSlot } }, UpdateSlot = function() end }
+ElvUI_ContainerFrame = elvFrame
+elvBags = { BagFrame = elvFrame, UpdateSlot = function() end, Layout = function() end }
+ElvUI = { { GetModule = function(self, name) if name == "Bags" then return elvBags end end } }
+labButton = { _state_type = "action", _state_action = 1, icon = texture() }
+labLink = { _state_type = "item", _state_action = "item:60010:0", icon = texture() }
+lab = { buttonRegistry = { [labButton] = true, [labLink] = true },
+    RegisterCallback = function(owner, event, cb) hooks[event] = cb end }
+function LibStub(name) if name == "LibActionButton-1.0" then return lab end end
+TooltipTextLeft2 = { value = "Use: PvP Trinket", GetText = function(self) return self.value end,
+    SetText = function(self, value) self.value = value end }
+tooltip = { GetItem = function() return "PrioCast Rotation", "item:60010:0" end,
+    GetName = function() return "Tooltip" end, NumLines = function() return 2 end,
+    HookScript = function(self, event, callback) self.callback = callback end, Show = function() end }
 icon_ns = setmetatable({
     TRIGGER_ITEM_NAME = "PrioCast Rotation",
     WoWMacroAPI = { getMacroInfo = function(index)
@@ -4233,7 +4251,7 @@ icon_ns = setmetatable({
         if index == 2 then return { body = "#showtooltip\n/use Healthstone" } end
         if index == 3 then return { body = "#showtooltip Healthstone\n/use PrioCast Rotation" } end
     end },
-    WoWUIAPI = { getTooltip = function() return nil end },
+    WoWUIAPI = { getTooltip = function() return tooltip end },
     WoWRuntimeAPI = { createFrame = function()
         return { RegisterEvent = function() end, SetScript = function() end }
     end },
@@ -4248,6 +4266,19 @@ check("tooltip-driven trigger macros and item actions show the book icon",
       icon_lua.eval('ActionButton1.icon.value == ActionButton3.icon.value and ActionButton1.icon.value ~= nil'))
 check("other macros and explicit tooltip icons are left alone",
       icon_lua.eval('ActionButton2.icon.value == nil and ActionButton4.icon.value == nil'))
+
+
+check("ElvUI bag and bank updates are hooked and existing slots refreshed",
+      icon_lua.eval('elvSlot.iconTexture.value ~= nil and elvSlot.hasItem == 1 and elvBags.hooks.UpdateSlot ~= nil and elvFrame.hooks.UpdateSlot ~= nil'))
+icon_lua.execute('elvSlot.iconTexture.value = nil; elvBags.hooks.UpdateSlot(elvBags, elvFrame, 0, 1)')
+check("ElvUI 6 slot update reapplies the trigger texture", icon_lua.eval('elvSlot.iconTexture.value ~= nil'))
+icon_lua.execute('elvSlot.iconTexture.value = nil; elvFrame.hooks.UpdateSlot(elvFrame, 0, 1)')
+check("ElvUI 5 slot update reapplies the trigger texture", icon_lua.eval('elvSlot.iconTexture.value ~= nil'))
+check("existing library action buttons and item links are refreshed",
+      icon_lua.eval('labButton.icon.value ~= nil and labLink.icon.value == labButton.icon.value'))
+icon_lua.execute('tooltip.callback(tooltip)')
+check("trigger tooltip directs players to the PrioCast rotation macro",
+      icon_lua.eval('TooltipTextLeft2.value == "Use: Activate your saved rotation with the PrioCast rotation macro."'))
 
 if FAILURES:
     print("ADDON WIRE TEST FAILED:", len(FAILURES))
