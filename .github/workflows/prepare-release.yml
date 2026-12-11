@@ -4,7 +4,7 @@ on:
   pull_request:
     branches:
       - master
-    types: [opened, reopened, synchronize, labeled]
+    types: [reopened, synchronize, labeled]
 
 permissions:
   contents: write
@@ -49,17 +49,13 @@ jobs:
           python - <<'PY'
           import json
           import os
-          import sys
           from pathlib import Path
 
           event = json.loads(Path(os.environ["EVENT_PATH"]).read_text(encoding="utf-8"))
           labels = {item["name"] for item in event["pull_request"].get("labels", [])}
           intents = labels.intersection({"release:patch", "release:minor", "release:major", "release:none"})
           if not intents:
-              print("No release intent label yet; add exactly one of release:patch, release:minor, release:major, release:none.")
-              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("skip=true\n")
-              sys.exit(0)
+              raise SystemExit("Add exactly one release intent label before merging: release:patch, release:minor, release:major, release:none.")
           if len(intents) != 1:
               raise SystemExit(f"Choose exactly one release intent label; found {sorted(intents)}")
           kind = next(iter(intents)).split(":", 1)[1]
@@ -69,7 +65,6 @@ jobs:
           PY
 
       - name: Fetch master base
-        if: steps.intent.outputs.skip != 'true'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -79,7 +74,6 @@ jobs:
           git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags origin "$BASE_SHA"
 
       - name: Prepare versions and commit to staging
-        if: steps.intent.outputs.skip != 'true'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           RELEASE_KIND: ${{ steps.intent.outputs.kind }}
@@ -102,8 +96,8 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add README.md addon/PrioCast/PrioCast.toc addon/PrioCast/Init.lua \
               addon/PrioCast/App/UseCases/ServerStatus.lua mod-prio-cast/src/PrioCastInternal.h
-            # The actor guard absorbs this push instead of re-running the
-            # workflow; never add a skip directive, it suppresses releases.
+            # The actor guard turns this push into a skipped run that still
+            # satisfies the merge gate on the version-bumped head.
             git commit -m "chore(release): prepare ${RELEASE_KIND} versions"
 
             if git push origin HEAD:refs/heads/staging 2>/dev/null; then

@@ -59,6 +59,8 @@ require(prepare.index("Run regression tests") < prepare.index("Prepare versions 
         "tests must gate version preparation")
 require("[skip ci]" not in prepare, "the prep commit must not carry a skip directive")
 require("github.actor != 'github-actions[bot]'" in prepare, "the bot's own pushes must not re-run preparation")
+require("types: [reopened, synchronize, labeled]" in prepare, "PR creation must not double-run preparation")
+require("Add exactly one release intent label before merging" in prepare, "a PR without a release intent must not pass its check")
 
 # Version preparation is limited to same-repository staging -> master PRs and
 # writes only to the staging branch, never to master.
