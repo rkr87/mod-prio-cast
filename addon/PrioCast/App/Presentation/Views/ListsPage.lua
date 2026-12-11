@@ -192,7 +192,7 @@ function BuildListsPage(listPage)
 			right = right + listActionWidth + listActionGap
 			local sync = btn(L.UI_SYNC, CreateSyncSavedListAction(savedName, savedText, savedRows), right)
 			card._pcSyncButton = sync
-			local triggerKnown = IsTriggerSpellKnown()
+			local triggerKnown = IsTriggerItemHeld()
 			UI.SetThemeButtonActive(sync, triggerKnown)
 			if triggerKnown then
 				if sync.Enable then sync:Enable() end

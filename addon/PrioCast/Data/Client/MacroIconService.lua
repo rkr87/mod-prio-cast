@@ -6,7 +6,6 @@ local UNKNOWN_SPELL_ICON = _G.PrioCastModules and _G.PrioCastModules.UnknownSpel
 setfenv(1, ns)
 
 QUESTION_ICON = "INV_Misc_QuestionMark"
-macroUpdatePending = nil
 function MacroIconFileName(icon)
 	icon = tostring(icon or QUESTION_ICON):gsub("/", "\\")
 	local name = icon:match("([^\\]+)$") or icon

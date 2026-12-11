@@ -114,7 +114,7 @@ function HandleServerChatMessage(_, _, msg)
 			serverDetailsTransfer, serverDetailsResult = nil, nil
 			return true
 		end
-		PublishPrioCastEvent("server/details-configuration-received", { triggerSpellId = reportedStatus.triggerSpellId, maxAddonVersion = reportedStatus.maxAddonVersion })
+		PublishPrioCastEvent("server/details-configuration-received", { triggerItemId = reportedStatus.triggerItemId, triggerItemName = reportedStatus.triggerItemName, triggerItemAutoGrant = reportedStatus.triggerItemAutoGrant, triggerItemHeld = reportedStatus.triggerItemHeld, triggerCarrierSpellId = reportedStatus.triggerCarrierSpellId, maxAddonVersion = reportedStatus.maxAddonVersion })
 		PublishPrioCastEvent("server/rotation-rules-changed")
 		PublishPrioCastEvent("server/debug-access-changed")
 		local result = serverDetailsResult
@@ -162,6 +162,10 @@ function HandleServerChatMessage(_, _, msg)
 		end
 	end
 	local protocolMismatch = content:match(SERVER_RESPONSE_MODELS.protocolMismatch.pattern)
+	-- client=missing is a stray envelope-less command, not version skew: show it in chat and leave sync state alone.
+	if protocolMismatch and (protocolMismatch:match(SERVER_RESPONSE_MODELS.protocolMismatch.client) or "missing") == "missing" then
+		protocolMismatch = nil
+	end
 	if not protocolMismatch and content == SERVER_RESPONSE_MODELS.unknownCommand then
 		protocolMismatch = "the server does not recognise protocol " .. tostring(NETWORK_PROTOCOL_VERSION) .. "; update the server module"
 	end

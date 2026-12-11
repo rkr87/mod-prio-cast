@@ -43,8 +43,9 @@ namespace PrioCast::Server
 
     extern std::atomic<uint32_t> g_maxEntries;
     extern std::atomic<uint8_t> g_maxClientDebugLevel;
-    extern std::atomic<uint32_t> g_triggerSpellId;
-    extern std::atomic<bool> g_triggerAutoLearn;
+    extern std::atomic<uint32_t> g_triggerItemId;
+    extern std::atomic<uint32_t> g_triggerCarrierSpellId;
+    extern std::atomic<bool> g_triggerItemAutoGrant;
 
     std::string ToLower(std::string value);
     std::string Trim(std::string value);

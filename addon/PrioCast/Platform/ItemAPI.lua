@@ -123,6 +123,26 @@ end
 function WoWItemAPI.enumerateEquipped() return fresh("equipped", buildEquipped) end
 function WoWItemAPI.enumerateBags() return fresh("bags", buildBags) end
 
+-- Raw slot scan: the picker lists only items GetItemSpell can describe, and the
+-- custom trigger item is deliberately not among them.
+function WoWItemAPI.isCarried(itemId)
+	local want = tonumber(itemId)
+	if not want then return false end
+	for _, slot in ipairs(EQUIPMENT_SLOTS) do
+		local id = parseItemLink(getInventoryItemLink and getInventoryItemLink("player", slot))
+		if id == want then return true end
+	end
+	if not (getContainerItemLink and getContainerNumSlots) then return false end
+	for bag = 0, 4 do
+		local slotCount = tonumber(getContainerNumSlots(bag)) or 0
+		for slot = 1, slotCount do
+			local id = parseItemLink(getContainerItemLink(bag, slot))
+			if id == want then return true end
+		end
+	end
+	return false
+end
+
 function WoWItemAPI.isEquipped(itemId)
 	itemId = tonumber(itemId)
 	if not itemId then return false end

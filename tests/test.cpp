@@ -6,7 +6,10 @@
 #include "../mod-prio-cast/src/ConditionCatalogue.h"
 #include "../mod-prio-cast/src/PrioCast.cpp"
 #include "../mod-prio-cast/src/PrioCastWorld.cpp"
+#include "../mod-prio-cast/src/PrioCastItemTrigger.cpp"
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 
 using namespace PrioCast::Server;
 
@@ -15,15 +18,17 @@ StubCharacterDatabase CharacterDatabase;
 static int failures = 0;
 static void check(const char* name, bool ok) { std::printf("  [%s] %s\n", ok ? "PASS" : "FAIL", name); if (!ok) ++failures; }
 
-// simulate a full user flow: save the criteria, then press the trigger spell.
+// simulate a full user flow: save the criteria, then use the trigger item.
 // Tests assert on the state AFTER the press, so both steps happen inside this helper.
 static void simulateTrigger(Player& p) {
-    SpellInfo* triggerInfo = nullptr;
-    auto it = g_spellInfos.find(47322);
-    if (it != g_spellInfos.end()) triggerInfo = &it->second;
-    PrioCastPlayerScript script;
-    Spell trigger(&p, triggerInfo, TRIGGERED_NONE, ObjectGuid::Empty);
-    script.OnPlayerSpellCast(&p, &trigger, false);
+    uint32 const itemId = g_triggerItemId.load(std::memory_order_relaxed);
+    if (!itemId || p.GetItemCount(itemId) == 0) return;
+    if (!p.ownedItem(itemId)) return;
+    // Resolve through the player so the Item points at the real template.
+    Item* item = p.GetItemByEntry(itemId);
+    SpellCastTargets targets;
+    PrioCastPlayerScript playerScript;
+    playerScript.OnPlayerCanCastItemUseSpell(&p, item, targets, 1, 0);
     p.m_Events.RunAll();   // the 1 ms deferral fires here
 }
 static std::string GetStoredForTest(Player& p) { return GetStoredPayload(p.GetGUID().GetCounter()); }
@@ -108,6 +113,7 @@ static void resetPlayer(Player& p) {
     p.itemUseError.clear();
     p.itemErrorsShown.clear();
     p.pet = nullptr; p.items.clear(); p.equipped.clear(); p.itemUseCasts.clear();
+    p.items[60010] = 1;   // the auto-granted trigger item, as on login
     p.unitState = 0; p.moving = false; p.comboPoints = 0; p.comboTarget = nullptr; p.victim = nullptr; p.map = nullptr;
     p.currentSpell = nullptr; p.channeledSpell = nullptr;
     p.dispellableAuras.clear();
@@ -133,21 +139,25 @@ int main()
 {
     std::printf("PrioCast runtime tests\n");
     regSpell(5308); regSpell(12294); regSpell(34428); regSpell(7384); regSpell(13655); regSpell(2457, true); regSpell(9999, true);
-    regSpell(47322);   // the trigger spell (unused Blizzard test spell)
+    regSpell(47322);
+    regSpell(42292);   // experimental item carrier
     regSpell(7777, false, {6});        // one-effect "Rend-like"
     regSpell(8888, false, {6, 10});    // two-effect spell
     seedSpellNames();
+    RegisterItem(18834, "Insignia of the Horde");
     RegisterItem(6948, "Hearthstone");
     RegisterItem(5512, "Healthstone");
     RegisterItem(40483, "Gnomish Lightning Generator");
     RegisterItem(42643, "Titanium Earthguard Chain");
     RegisterItem(22829, "Super Healing Potion");
+    RegisterItem(60010, "PrioCast Rotation");   // the trigger item; see conf TriggerItemId
     // On-use spells make these items usable; 5512's Healthstone has none, which
     // is what renders it a "no on-use effect" case below.
     sObjectMgr->SetOnUseSpell(6948, 8690);
     sObjectMgr->SetOnUseSpell(42643, 67670);
     sObjectMgr->SetOnUseSpell(40483, 67826);
     sObjectMgr->SetOnUseSpell(22829, 27235);
+    sObjectMgr->SetOnUseSpell(60010, 42292);    // carrier spell; never cast
 
     PrioCastCommand cmd;
     Player player;
@@ -164,20 +174,24 @@ int main()
 
     // Uploads are gated by possession of the configured trigger, independently of client checks.
     resetWorld(); resetPlayer(player);
-    player.known.erase(47322);
+    stubConfig()->values["PrioCast.TriggerItemAutoGrant"] = "0";   // possession really is required
+    LoadPrioCastConfig();
+    player.items.clear();
     SendTaggedPCCommand(cmd, &h, "set - ~5308");
     bool rejectedSingleWithoutTrigger = false;
     for (auto const& message : g_msgs)
-        if (message.find("must learn the PrioCast trigger spell") != std::string::npos) rejectedSingleWithoutTrigger = true;
-    check("server rejects a single-message sync when the player has not learned the trigger spell",
+        if (message.find("must carry the PrioCast trigger item") != std::string::npos) rejectedSingleWithoutTrigger = true;
+    check("server rejects a single-message sync when the player does not carry the trigger item",
         rejectedSingleWithoutTrigger && GetStoredForTest(player).empty());
     g_msgs.clear();
     SendTaggedPCCommand(cmd, &h, "chunk 101 1 2 N0::~5308");
     bool rejectedChunkWithoutTrigger = false;
     for (auto const& message : g_msgs)
-        if (message.find("must learn the PrioCast trigger spell") != std::string::npos) rejectedChunkWithoutTrigger = true;
-    check("server rejects chunked sync before staging data when the player has not learned the trigger spell",
+        if (message.find("must carry the PrioCast trigger item") != std::string::npos) rejectedChunkWithoutTrigger = true;
+    check("server rejects chunked sync before staging data when the player does not carry the trigger item",
         rejectedChunkWithoutTrigger && g_chunkUploads.empty() && GetStoredForTest(player).empty());
+    stubConfig()->values.erase("PrioCast.TriggerItemAutoGrant");
+    LoadPrioCastConfig();
 
     // --- Test 1: Execute follows the core cast probe, without a module-side proc/health rule
     resetWorld(); resetPlayer(player);
@@ -1502,11 +1516,11 @@ int main()
     SendTaggedPCCommand(cmd, &h, "set Warrior_Main ~5308");
     check("set saves the rotation name with the payload", GetStoredRotationName(player.GetGUID().GetCounter()) == "Warrior_Main");
     sConfigMgr->values["PrioCast.DisabledConditions"] = "spec,cp";
-    sConfigMgr->values["PrioCast.TriggerSpellId"] = "77777";
+    sConfigMgr->values["PrioCast.TriggerItemId"] = "60010";
     LoadPrioCastConfig();
     g_msgs.clear();
     SendTaggedPCCommand(cmd, &h, "init");
-    bool sawInitMaxEntries = false, sawInitMaxLevel = false, sawInitLogOff = false, sawProtocol = false, sawModuleVersion = false, sawMaxAddonVersion = false, sawTriggerSpellId = false;
+    bool sawInitMaxEntries = false, sawInitMaxLevel = false, sawInitLogOff = false, sawProtocol = false, sawModuleVersion = false, sawMaxAddonVersion = false, sawTriggerItem = false, sawTriggerName = false, sawCarrier = false;
     for (auto const& m : g_msgs)
     {
         if (m.find("max-entries: 32") != std::string::npos) sawInitMaxEntries = true;
@@ -1515,17 +1529,19 @@ int main()
         if (m.find("protocol-version: " + std::to_string(PRIOCAST_PROTOCOL_VERSION)) != std::string::npos) sawProtocol = true;
         if (m.find(std::string("module-version: ") + PRIOCAST_MODULE_VERSION) != std::string::npos) sawModuleVersion = true;
         if (m.find(std::string("max-addon-version: ") + MAX_ADDON_VERSION) != std::string::npos) sawMaxAddonVersion = true;
-        if (m.find("trigger-spell-id: 77777") != std::string::npos) sawTriggerSpellId = true;
+        if (m.find("trigger-item-id: 60010") != std::string::npos) sawTriggerItem = true;
+        if (m.find("trigger-item-name: PrioCast Rotation") != std::string::npos) sawTriggerName = true;
+        if (m.find("trigger-carrier-spell-id: 42292") != std::string::npos) sawCarrier = true;
     }
     check("init returns the saved name and raw rotation", g_msgs.size() >= 7
         && g_msgs[0].find("details: name=Warrior_Main; bytes=5; parts=1") != std::string::npos
         && g_msgs[1].find("rotation-part 1/1:~5308") != std::string::npos);
-    check("init reports protocol, module/addon releases, configured trigger spell, server rules, and limits", sawInitMaxEntries && sawInitMaxLevel && sawInitLogOff && sawProtocol && sawModuleVersion && sawMaxAddonVersion && sawTriggerSpellId
+    check("init reports protocol, module/addon releases, configured trigger item, server rules, and limits", sawInitMaxEntries && sawInitMaxLevel && sawInitLogOff && sawProtocol && sawModuleVersion && sawMaxAddonVersion && sawTriggerItem && sawTriggerName && sawCarrier
         && std::any_of(g_msgs.begin(), g_msgs.end(), [](std::string const& m) { return m.find("disabled-conditions: cp,spec") != std::string::npos; })
         && std::any_of(g_msgs.begin(), g_msgs.end(), [](std::string const& m) { return m.find("debug-access: no") != std::string::npos; })
         && g_msgs.back().find("details-end") != std::string::npos);
     sConfigMgr->values.erase("PrioCast.DisabledConditions");
-    sConfigMgr->values.erase("PrioCast.TriggerSpellId");
+    sConfigMgr->values.erase("PrioCast.TriggerItemId");
     LoadPrioCastConfig();
     g_msgs.clear();
     auto payloadBeforeWrongProtocol = GetStoredPayload(player.GetGUID().GetCounter());
@@ -1539,6 +1555,17 @@ int main()
     check("server rejects a future protocol while the module uses its current protocol",
         !g_msgs.empty() && g_msgs[0].find("protocol-mismatch: client=" + std::to_string(PRIOCAST_PROTOCOL_VERSION + 1) + "; server=" + std::to_string(PRIOCAST_PROTOCOL_VERSION)) != std::string::npos
         && GetStoredPayload(player.GetGUID().GetCounter()) == payloadBeforeWrongProtocol);
+    g_msgs.clear();
+    cmd.HandlePrioCastCommand(&h, "init");
+    check("bare commands get the expected envelope and an echo of what arrived",
+        !g_msgs.empty() && g_msgs[0].find("protocol-mismatch: client=missing") != std::string::npos
+        && g_msgs[0].find("expected the .pc p" + std::to_string(PRIOCAST_PROTOCOL_VERSION) + " envelope") != std::string::npos
+        && g_msgs[0].find("raw=\"init\"") != std::string::npos
+        && g_msgs[0].find("install an addon release") == std::string::npos);
+    g_msgs.clear();
+    cmd.HandlePrioCastCommand(&h, "se\"t;x y");
+    check("the raw echo sanitises quotes and separators",
+        !g_msgs.empty() && g_msgs[0].find("raw=\"se.t.x y\"") != std::string::npos);
     g_msgs.clear();
     SendTaggedPCCommand(cmd, &h, "clear");
     check(".pc clear confirms", g_msgs.back().find("cleared") != std::string::npos);
@@ -1586,12 +1613,12 @@ int main()
         resetWorld(); resetPlayer(player);
         g_spellInfos[2018].Id = 2018;                  // Blacksmithing
         g_spellInfos[818].Id = 818;                    // Basic Campfire
-        g_spellInfos[47322].Id = 47322;                // the action-bar trigger
+        g_spellInfos[42292].Id = 42292;                // the item carrier
         g_spellInfos[5308].Id = 5308;                  // a real rotation spell
         g_spellInfos[12345].Id = 12345;
         g_spellInfos[12345].passive = true;            // unlearnt passive
         g_msgs.clear();
-        SendTaggedPCCommand(cmd, &h, "set - ~2018|~818|~47322|~12345|~5308");
+        SendTaggedPCCommand(cmd, &h, "set - ~2018|~818|~42292|~12345|~5308");
         check("profession, campfire, trigger and passive rows are dropped, the real spell is kept",
               GetStoredParsedPayload(player.GetGUID().GetCounter())
               && GetStoredParsedPayload(player.GetGUID().GetCounter())->entries.size() == 1
@@ -1937,8 +1964,9 @@ int main()
 
     // Compatibility metadata clears unknown or incompatible stored rotations, then preserves matching ones.
     stubConfig()->values.erase("PrioCast.Enabled");
-    stubConfig()->values.erase("PrioCast.TriggerSpellId");
-    stubConfig()->values.erase("PrioCast.TriggerAutoLearn");
+    stubConfig()->values.erase("PrioCast.TriggerItemId");
+    stubConfig()->values.erase("PrioCast.TriggerCarrierSpellId");
+    stubConfig()->values.erase("PrioCast.TriggerItemAutoGrant");
     stubConfig()->values.erase("PrioCast.MaxEntries");
     stubConfig()->values.erase("PrioCast.MaxClientLogLevel");
     stubConfig()->values.erase("PrioCast.DisabledConditions");
@@ -1951,15 +1979,17 @@ int main()
         && currentCompatibility.find(";enabled=") != std::string::npos
         && currentCompatibility.find(";maxEntries=") != std::string::npos
         && currentCompatibility.find("maxClientLogLevel") == std::string::npos
-        && currentCompatibility.find(";triggerSpell=") != std::string::npos
-        && currentCompatibility.find(";triggerAutoLearn=") != std::string::npos
+        && currentCompatibility.find(";triggerItem=") != std::string::npos
+        && currentCompatibility.find(";triggerCarrier=") != std::string::npos
+        && currentCompatibility.find(";triggerItemAutoGrant=") != std::string::npos
         && currentCompatibility.find(";disabled=") != std::string::npos
         && currentCompatibility.find(";disabledTargets=") != std::string::npos);
     bool allSettingsChangeSignature = true;
     for (auto const& setting : std::vector<std::pair<std::string, std::string>>{
         { "PrioCast.Enabled", "0" }, { "PrioCast.MaxEntries", "7" },
-        { "PrioCast.TriggerSpellId", "999" },
-        { "PrioCast.TriggerAutoLearn", "0" }, { "PrioCast.DisabledConditions", "cp" },
+        { "PrioCast.TriggerItemId", "60123" }, { "PrioCast.TriggerCarrierSpellId", "47322" },
+        { "PrioCast.TriggerItemAutoGrant", "0" },
+        { "PrioCast.DisabledConditions", "cp" },
         { "PrioCast.DisabledTargets", "pet" } })
     {
         stubConfig()->values[setting.first] = setting.second;
@@ -2060,8 +2090,8 @@ int main()
         && GetStoredPayload(42).empty() && CharacterDatabase.metaMarkerValue == RotationCompatibilitySignature());
     resetWorld();
     stubConfig()->values.erase("PrioCast.Enabled");
-    stubConfig()->values.erase("PrioCast.TriggerSpellId");
-    stubConfig()->values.erase("PrioCast.TriggerAutoLearn");
+    stubConfig()->values.erase("PrioCast.TriggerItemId");
+    stubConfig()->values.erase("PrioCast.TriggerItemAutoGrant");
     stubConfig()->values.erase("PrioCast.MaxEntries");
     stubConfig()->values.erase("PrioCast.MaxClientLogLevel");
     stubConfig()->values.erase("PrioCast.DisabledConditions");
@@ -2953,6 +2983,153 @@ int main()
         resetWorld(); resetPlayer(player);
         press(h, player, "~5308");
         check("plain spell rows still cast the spell", g_casts.size() == 1 && player.itemUseCasts.empty());
+    }
+
+    // --- Test 60: the trigger item runs the stored rotation through the player hook.
+    {
+        resetWorld(); resetPlayer(player);
+
+        // The carrier spell must never be offered by the picker as a rotation row.
+        regSpell(42292);
+        check("the carrier spell is rejected as a non-rotation row",
+              PrioCast::Server::IsNonRotationSpellRow(42292));
+        check("an ordinary rotation spell is still a rotation row",
+              !PrioCast::Server::IsNonRotationSpellRow(5308));
+
+        resetWorld(); resetPlayer(player);
+        {
+            PrioCastPlayerScript playerScript;
+            SpellCastTargets targets;
+            Item* item = player.GetItemByEntry(60010);
+            g_sentCastResults.clear();
+            check("trigger hook prevents the real carrier cast", !playerScript.OnPlayerCanCastItemUseSpell(&player, item, targets, 37, 0));
+            check("trigger replies silently with the actual carrier and cast count",
+                  g_sentCastResults.size() == 1 && g_sentCastResults[0].player == &player
+                  && g_sentCastResults[0].spellId == 42292 && g_sentCastResults[0].count == 37
+                  && g_sentCastResults[0].result == SPELL_FAILED_DONT_REPORT);
+            player.m_Events.RunAll();
+            player.items[18834] = 1;
+            Item* other = player.GetItemByEntry(18834);
+            check("other items pass through without a synthetic failure",
+                  other && playerScript.OnPlayerCanCastItemUseSpell(&player, other, targets, 38, 0)
+                  && g_sentCastResults.size() == 1);
+        }
+
+        // Using the trigger item runs the stored rotation through the item path.
+        resetWorld(); resetPlayer(player);
+        SendTaggedPCCommand(cmd, &h, "set Warrior_Main ~7384");
+        g_msgs.clear();
+        player.items[60010] = 1;
+        Item* trigger = player.GetItemByEntry(60010);
+        check("the trigger item is recognisable by entry", PrioCast::Server::IsTriggerItem(trigger->GetEntry()));
+        check("another item entry is not the trigger", !PrioCast::Server::IsTriggerItem(22829));
+        check("using the trigger item fires the stored rotation",
+              PrioCast::Server::HandleTriggerItemUse(&player, trigger));
+        check("the item handler never casts from inside the item-use callback",
+              g_casts.empty() && player.itemUseCasts.find(60010) == player.itemUseCasts.end());
+        player.m_Events.RunAll();   // the 1 ms deferral fires here
+        check("the rotation runs on the next server tick after the item use",
+              g_casts.size() == 1 && g_casts[0] == 7384);
+        check("a zero entry is never the trigger", !PrioCast::Server::IsTriggerItem(0));
+
+        // The module registers the template itself, so no SQL import is needed.
+        {
+            resetWorld(); resetPlayer(player);
+            sObjectMgr->SetOnUseSpell(60010, 47322);
+            sObjectMgr->GetItemTemplateStore();
+            sObjectMgr->RebuildFastStore();
+            sObjectMgr->SetDisplayInfo(60010, 8026);   // stale display copied from a healthstone row
+            check("existing template initially has the old carrier",
+                  sObjectMgr->GetItemTemplate(60010)->Spells[0].SpellId == 47322);
+            check("registration updates an existing trigger template", PrioCast::Server::RegisterTriggerItem());
+            check("existing template uses the configured carrier through the core lookup",
+                  sObjectMgr->GetItemTemplate(60010)->Spells[0].SpellId == 42292
+                  && sObjectMgr->GetItemTemplate(60010)->Spells[0].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE);
+            check("registration rewrites a stale display to the book display info",
+                  sObjectMgr->GetItemTemplate(60010)->DisplayInfoID == 2757);
+            sObjectMgr->SetOnUseSpell(60010, 42292);
+            g_itemIdByName().erase(60010);
+            sObjectMgr->EraseItemTemplate(60010);   // start from a server with no row
+            g_spellInfos[42292].AttributesEx5 = 0;
+            check("the module registers the trigger item without any database script name", PrioCast::Server::RegisterTriggerItem());
+            check("registration does not alter the real trinket spell", g_spellInfos[42292].AttributesEx5 == 0);
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(60010);
+            check("the registered item is visible through the core's entry lookup",
+                  proto && proto->ItemId == 60010 && proto->Name1 == "PrioCast Rotation");
+            check("the registered item needs no item script and uses the carrier spell",
+                  proto && proto->ScriptId == 0 && proto->Spells[0].SpellId == 42292
+                  && proto->Spells[0].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE);
+            check("the registered item is usable by every class and level",
+                  proto && proto->AllowableClass == 0xFFFFFFFF && proto->RequiredLevel == 0
+                  && proto->InventoryType == 0);
+            check("the registered item uses the book display info",
+                  proto && proto->DisplayInfoID == 2757);
+            check("registration is idempotent", PrioCast::Server::RegisterTriggerItem()
+                  && sObjectMgr->GetItemTemplate(60010)->ItemId == 60010);
+
+            // A different configured entry registers under that id instead.
+            sConfigMgr->values["PrioCast.TriggerItemId"] = "60123";
+            LoadPrioCastConfig();
+            check("registration follows the configured item id",
+                  PrioCast::Server::RegisterTriggerItem()
+                  && sObjectMgr->GetItemTemplate(60123)
+                  && sObjectMgr->GetItemTemplate(60123)->ItemId == 60123);
+            sConfigMgr->values.erase("PrioCast.TriggerItemId");
+            LoadPrioCastConfig();
+            sObjectMgr->EraseItemTemplate(60123);
+            g_itemIdByName()[60010] = "PrioCast Rotation";
+        }
+
+        // Auto-grant gives the item, and never duplicates one already carried.
+        resetWorld(); resetPlayer(player);
+        player.items.clear();                    // start without the trigger item
+        check("granting the trigger item succeeds when the template exists",
+              PrioCast::Server::GrantTriggerItem(&player));
+        check("the granted item is carried once", player.GetItemCount(60010) == 1);
+        check("syncing with the item carried needs no re-grant",
+              PrioCast::Server::EnsureTriggerItemForSync(&player));
+
+        // Login unlearns the obsolete pre-item trigger spell.
+        resetWorld(); resetPlayer(player);
+        check("the test player still knows the legacy trigger spell", player.HasSpell(47322));
+        PrioCastPlayerScript loginScript;
+        loginScript.OnPlayerLogin(&player);
+        check("login removes the obsolete trigger spell from the spellbook",
+              !player.HasSpell(47322)
+              && std::any_of(player.removedSpells.begin(), player.removedSpells.end(),
+                             [](uint32 s) { return s == 47322; }));
+
+        // Sync refuses when the item is missing and auto-grant is off.
+        resetPlayer(player); player.items.clear();
+        sConfigMgr->values["PrioCast.TriggerItemAutoGrant"] = "0";
+        LoadPrioCastConfig();
+        g_msgs.clear();
+        check("sync without the trigger item is refused when auto-grant is off",
+              !PrioCast::Server::EnsureTriggerItemForSync(&player));
+        check("the refusal tells the player which item is required",
+              std::any_of(g_msgs.begin(), g_msgs.end(), [](std::string const& m) { return m.find("trigger item (ID 60010)") != std::string::npos; }));
+        sConfigMgr->values.erase("PrioCast.TriggerItemAutoGrant");
+        LoadPrioCastConfig();
+        resetWorld(); resetPlayer(player);
+
+
+        // The rejected-use debug line must name the reason, never a raw zero.
+        resetWorld(); resetPlayer(player);
+        SendTaggedPCCommand(cmd, &h, "debug errors");
+        resetWorld();
+        player.items[22829] = 1;                 // carried, has an on-use spell
+        player.itemCannotUse.insert(22829);      // but the core refuses to use it
+        press(h, player, "~i22829|~5308");
+        check("a refused item use falls through to the next row",
+              g_casts.size() == 1 && g_casts[0] == 5308 && player.itemUseCasts.empty());
+        std::string joinMsgs;
+        for (auto const& m : g_msgs) joinMsgs += m + "\n";
+        check("the refused-use line names USE_FAILED rather than a bare zero",
+              joinMsgs.find("item use failed (USE_FAILED)") != std::string::npos
+              && joinMsgs.find("item use failed (0)") == std::string::npos);
+        player.itemCannotUse.clear();
+        SendTaggedPCCommand(cmd, &h, "debug off");
+        resetWorld();
     }
 
     namedTank = nullptr;

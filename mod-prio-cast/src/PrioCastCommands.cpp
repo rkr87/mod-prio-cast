@@ -1,6 +1,7 @@
 // Server chat-command handlers for rotation and diagnostic operations.
 #include "PrioCastCommand.h"
 #include "PrioCastInternal.h"
+#include "PrioCastItemTrigger.h"
 #include "PrioCastProtocol.h"
 
 #include "Config.h"
@@ -105,13 +106,28 @@ namespace
         return true;
     }
 
-    void RejectProtocol(Player* player, std::string const& clientProtocol)
+    std::string SanitiseWireEcho(std::string_view raw)
     {
-        SystemMsg(player, "protocol-mismatch: client=" + (clientProtocol.empty() ? std::string("missing") : clientProtocol)
+        std::string out;
+        for (char c : raw)
+        {
+            if (out.size() >= 24) { out += "..."; break; }
+            out += (c >= 32 && c < 127 && c != '"' && c != ';') ? c : '.';
+        }
+        return out;
+    }
+
+    void RejectProtocol(Player* player, std::string const& clientProtocol, std::string_view rawArgs = {})
+    {
+        std::string reply = "protocol-mismatch: client=" + (clientProtocol.empty() ? std::string("missing") : clientProtocol)
             + "; server=" + std::to_string(PRIOCAST_PROTOCOL_VERSION)
             + "; module-version=" + PRIOCAST_MODULE_VERSION
-            + "; latest-addon-version=" + MAX_ADDON_VERSION
-            + "; install an addon release that uses protocol " + std::to_string(PRIOCAST_PROTOCOL_VERSION));
+            + "; latest-addon-version=" + MAX_ADDON_VERSION;
+        reply += clientProtocol.empty()
+            ? "; expected the .pc p" + std::to_string(PRIOCAST_PROTOCOL_VERSION) + " envelope"
+                + "; raw=\"" + SanitiseWireEcho(rawArgs) + "\""
+            : "; install an addon release that uses protocol " + std::to_string(PRIOCAST_PROTOCOL_VERSION);
+        SystemMsg(player, reply);
     }
 
     void HandleInitCommand(ChatHandler* handler, Player* player)
@@ -137,7 +153,15 @@ namespace
         SystemMsg(player, "protocol-version: " + std::to_string(PRIOCAST_PROTOCOL_VERSION));
         SystemMsg(player, "module-version: " + std::string(PRIOCAST_MODULE_VERSION));
         SystemMsg(player, "max-addon-version: " + std::string(MAX_ADDON_VERSION));
-        SystemMsg(player, "trigger-spell-id: " + std::to_string(g_triggerSpellId.load(std::memory_order_relaxed)));
+        uint32 const triggerItem = g_triggerItemId.load(std::memory_order_relaxed);
+        SystemMsg(player, "trigger-item-id: " + std::to_string(triggerItem));
+        // The name drives the client's /use macro; the item is custom, so the client
+        // cache cannot be relied on to know it.
+        SystemMsg(player, "trigger-item-name: " + GetTriggerItemName());
+        SystemMsg(player, std::string("trigger-carrier-spell-id: ")
+            + std::to_string(g_triggerCarrierSpellId.load(std::memory_order_relaxed))
+            + "; auto-grant=" + (g_triggerItemAutoGrant.load(std::memory_order_relaxed) ? "1" : "0")
+            + "; held=" + (player->GetItemCount(triggerItem) > 0 ? "yes" : "no"));
         SystemMsg(player, "details-end");
     }
 
@@ -185,8 +209,9 @@ namespace
         if (envelope.status == PrioCast::Protocol::ParseStatus::InvalidMarker
             || envelope.status == PrioCast::Protocol::ParseStatus::VersionMismatch)
         {
-            RejectProtocol(player, envelope.status == PrioCast::Protocol::ParseStatus::VersionMismatch
-                ? std::to_string(envelope.clientVersion) : std::string());
+            bool const versionSkew = envelope.status == PrioCast::Protocol::ParseStatus::VersionMismatch;
+            RejectProtocol(player, versionSkew ? std::to_string(envelope.clientVersion) : std::string(),
+                versionSkew ? std::string_view() : std::string_view(args));
             return true;
         }
         if (envelope.status == PrioCast::Protocol::ParseStatus::MissingCommand)
@@ -256,12 +281,8 @@ namespace
         }
         if (al.compare(0, 4, "set ") == 0 || al.compare(0, 6, "chunk ") == 0)
         {
-            uint32 const triggerSpellId = g_triggerSpellId.load(std::memory_order_relaxed);
-            if (!triggerSpellId || !player->HasSpell(triggerSpellId))
-            {
-                SystemMsg(player, "you must learn the PrioCast trigger spell (ID " + std::to_string(triggerSpellId) + ") before syncing a rotation");
+            if (!EnsureTriggerItemForSync(player))
                 return true;
-            }
         }
         if (al.compare(0, 4, "set ") == 0)
         {
@@ -486,7 +507,7 @@ namespace
                 {
                 case SaveResult::Ok:
                     SystemMsg(player, "rotation saved (" + std::to_string(entries) + " entries" + DroppedRowsSuffix(invalidRows, nonRotationRows) + ", " + std::to_string(completedChunks)
-                        + " chunks) — run it with the PrioCast action-bar macro; trigger spell " + std::to_string(g_triggerSpellId.load(std::memory_order_relaxed)) + " is used by the action-bar macro");
+                        + " chunks) — run it with the PrioCast action-bar macro; trigger item " + std::to_string(g_triggerItemId.load(std::memory_order_relaxed)) + " is used by the action-bar macro");
                     return true;
                 case SaveResult::NoEntries:
                     SystemMsg(player, "assembled payload has no valid entries" + DroppedRowsSuffix(invalidRows, nonRotationRows) + " — discarded");

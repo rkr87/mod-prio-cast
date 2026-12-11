@@ -75,12 +75,10 @@ local function IsNonRotationSpell(spell)
 	return port(spell.id) == true
 end
 
+-- The carrier spell is an implementation detail of the trigger item, never a row.
 local function IsTriggerSpell(spell)
-	local triggerId = tonumber(TRIGGER_SPELL_ID)
-	if not triggerId then return false end
-	if tonumber(spell.id) == triggerId then return true end
-	local triggerName = TRIGGER_SPELL_NAME
-	return type(triggerName) == "string" and triggerName ~= "" and spell.name == triggerName
+	local carrierId = tonumber(TRIGGER_CARRIER_SPELL_ID)
+	return carrierId ~= nil and tonumber(spell.id) == carrierId
 end
 
 function IsPickerSpellOfferable(spell)

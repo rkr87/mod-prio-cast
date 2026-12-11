@@ -37,6 +37,7 @@
 #include "PrioCastInternal.h"
 #include "PrioCastCommand.h"
 #include "PrioCastHooks.h"
+#include "PrioCastItemTrigger.h"
 #include "Config.h"          // PrioCast.Enabled / PrioCast.DisabledConditions
 #include "DatabaseEnv.h"     // CharacterDatabase — prio_cast_config lives with the character
 #include "DBCStructure.h"    // MAX_SPELL_EFFECTS
@@ -120,8 +121,8 @@ namespace PrioCast::Server
     {
         if (!spellId || IsNonRotationSpellId(spellId))
             return true;
-        if (uint32 const trigger = g_triggerSpellId.load(std::memory_order_relaxed))
-            if (spellId == trigger)
+        if (uint32 const carrier = g_triggerCarrierSpellId.load(std::memory_order_relaxed))
+            if (spellId == carrier)
                 return true;
         if (!sSpellMgr)
             return false;
@@ -1168,9 +1169,10 @@ static bool TryUseItemRow(Player* player, Entry const& e, size_t i, EvalContext 
         }
     }
     CastMsg(ctx, "PASS -> using item #" + std::to_string(e.itemId));
-    if (UseOwnedItem(player, e.itemId, ctx.target) != UseItemResult::Ok)
+    UseItemResult const used = UseOwnedItem(player, e.itemId, ctx.target);
+    if (used != UseItemResult::Ok)
     {
-        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item use failed (" + std::to_string(0) + "), trying next");
+        CandidateRejectedMsg(ctx, EntryLabel(e, i) + ": item use failed (" + UseItemResultName(used) + "), trying next");
         return false;
     }
     return true;
@@ -1348,6 +1350,7 @@ public:
     void OnStartup() override
     {
         EnsurePrioCastConfig();
+        RegisterTriggerItem();
         if (DbEnsureSchema() && DbCheckRotationCompatibility())
             DbPreload();
         else
