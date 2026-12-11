@@ -106,13 +106,28 @@ namespace
         return true;
     }
 
-    void RejectProtocol(Player* player, std::string const& clientProtocol)
+    std::string SanitiseWireEcho(std::string_view raw)
     {
-        SystemMsg(player, "protocol-mismatch: client=" + (clientProtocol.empty() ? std::string("missing") : clientProtocol)
+        std::string out;
+        for (char c : raw)
+        {
+            if (out.size() >= 24) { out += "..."; break; }
+            out += (c >= 32 && c < 127 && c != '"' && c != ';') ? c : '.';
+        }
+        return out;
+    }
+
+    void RejectProtocol(Player* player, std::string const& clientProtocol, std::string_view rawArgs = {})
+    {
+        std::string reply = "protocol-mismatch: client=" + (clientProtocol.empty() ? std::string("missing") : clientProtocol)
             + "; server=" + std::to_string(PRIOCAST_PROTOCOL_VERSION)
             + "; module-version=" + PRIOCAST_MODULE_VERSION
-            + "; latest-addon-version=" + MAX_ADDON_VERSION
-            + "; install an addon release that uses protocol " + std::to_string(PRIOCAST_PROTOCOL_VERSION));
+            + "; latest-addon-version=" + MAX_ADDON_VERSION;
+        reply += clientProtocol.empty()
+            ? "; expected the .pc p" + std::to_string(PRIOCAST_PROTOCOL_VERSION) + " envelope"
+                + "; raw=\"" + SanitiseWireEcho(rawArgs) + "\""
+            : "; install an addon release that uses protocol " + std::to_string(PRIOCAST_PROTOCOL_VERSION);
+        SystemMsg(player, reply);
     }
 
     void HandleInitCommand(ChatHandler* handler, Player* player)
@@ -194,8 +209,9 @@ namespace
         if (envelope.status == PrioCast::Protocol::ParseStatus::InvalidMarker
             || envelope.status == PrioCast::Protocol::ParseStatus::VersionMismatch)
         {
-            RejectProtocol(player, envelope.status == PrioCast::Protocol::ParseStatus::VersionMismatch
-                ? std::to_string(envelope.clientVersion) : std::string());
+            bool const versionSkew = envelope.status == PrioCast::Protocol::ParseStatus::VersionMismatch;
+            RejectProtocol(player, versionSkew ? std::to_string(envelope.clientVersion) : std::string(),
+                versionSkew ? std::string_view() : std::string_view(args));
             return true;
         }
         if (envelope.status == PrioCast::Protocol::ParseStatus::MissingCommand)
