@@ -10,23 +10,34 @@
 # Default: 1
 PrioCast.Enabled = 1
 
-# Spell ID used by the generated addon macro to activate the rotation.
-# Default 47322 is "Dragonblight Test Spell 02", an unused client test spell.
-# Keep the default unless you have configured a different trigger spell.
-# Default: 47322
-PrioCast.TriggerSpellId = 47322
+# Trigger item entry. The module creates it at startup without a SQL import.
+# Existing templates keep other properties; the module sets their script and carrier.
+# Default: 60010
+PrioCast.TriggerItemId = 60010
 
-# Teach the trigger spell to every player on login. When 0, players must
-# already know the configured spell.
+# Carrier spell for the trigger item. The item-use hook intercepts this spell
+# before it runs, so it is never cast and needs no spellbook entry. Choose how
+# rotations may trigger under crowd control:
+#   42292 (PvP trinket) - usable while feared, stunned or confused: the rotation
+#     triggers under crowd control.
+#   47322 (old trigger spell) - blocked by the client under crowd control: the
+#     rotation only triggers while free to act.
+# Restart the server after changing this.
+# Default: 42292
+PrioCast.TriggerCarrierSpellId = 42292
+
+# Give the trigger item to every player on login, and recreate it during a
+# rotation sync when the player no longer carries one. When 0, players must be
+# given the item by other means, and syncing without it is refused.
 # Default: 1
-PrioCast.TriggerAutoLearn = 1
+PrioCast.TriggerItemAutoGrant = 1
 
 # Maximum number of priority rows accepted in one saved rotation.
 # Can be lowered per realm; values outside 1..32 fall back to 32.
 # Default: 32
 PrioCast.MaxEntries = 32
 
-# Highest server-log detail ordinary clients may request with `.pc debug ...`.
+# Highest server-log detail ordinary clients may request with `.pc p2 debug ...`.
 # Levels: off < casts < errors < rows < verbose. `errors` shows only eligible
 # rows rejected by the server; `rows` adds every row's decision/reason, and
 # `verbose` adds atom-by-atom checks. GMs and administrators may use any level.

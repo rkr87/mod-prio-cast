@@ -7,5 +7,6 @@ public:
     virtual ~PlayerScript() = default;
     virtual void OnPlayerLogin(Player* /*player*/) { }
     virtual void OnPlayerLogout(Player* /*player*/) { }
+    virtual bool OnPlayerCanCastItemUseSpell(Player*, Item*, SpellCastTargets const&, uint8, uint32) { return true; }
     virtual void OnPlayerSpellCast(Player* /*player*/, Spell* /*spell*/, bool /*skipCheck*/) { }
 };

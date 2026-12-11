@@ -5,10 +5,14 @@ setfenv(1, ns)
 
 local MAX_SERVER_ENTRIES = 32
 local MAX_LOCAL_ROTATION_ROWS = 128
-local APPLICATION_PROTOCOL_VERSION = 1
+-- Keep in step with NETWORK_PROTOCOL_VERSION in Data/Remote/ProtocolContract.lua;
+-- a mismatch here would mark a healthy server as incompatible.
+local APPLICATION_PROTOCOL_VERSION = 2
 -- Keep this in sync with each server release, including module-only updates
 -- that do not change the wire protocol or addon behaviour.
-local LATEST_SERVER_MODULE_VERSION = "1.0.11"
+-- Must match PRIOCAST_MODULE_VERSION in the server header; the footer compares
+-- the running module against this to decide whether to show an update notice.
+local LATEST_SERVER_MODULE_VERSION = "2.0.0"
 local status = {}
 
 local function copySet(source)
@@ -27,7 +31,11 @@ local function resetValues()
 	status.protocolVersion = nil
 	status.moduleVersion = nil
 	status.maxAddonVersion = nil
-	status.triggerSpellId = nil
+	status.triggerItemId = nil
+	status.triggerItemName = nil
+	status.triggerItemAutoGrant = nil
+	status.triggerItemHeld = nil
+	status.triggerCarrierSpellId = nil
 	status.protocolCompatible = nil
 end
 
@@ -40,7 +48,7 @@ resetValues()
 function ApplyServerStatusSnapshot(snapshot)
 	if type(snapshot) ~= "table" then return end
 	if snapshot.reset == true then resetValues() end
-	for _, field in ipairs({ "maxEntries", "protocolVersion", "moduleVersion", "maxAddonVersion", "triggerSpellId", "maxLogLevel", "hasRotation", "debugAvailable" }) do
+	for _, field in ipairs({ "maxEntries", "protocolVersion", "moduleVersion", "maxAddonVersion", "triggerItemId", "triggerItemName", "triggerItemAutoGrant", "triggerItemHeld", "triggerCarrierSpellId", "maxLogLevel", "hasRotation", "debugAvailable" }) do
 		if snapshot[field] ~= nil then status[field] = snapshot[field] end
 	end
 	if type(snapshot.disabledConditions) == "table" then status.disabledConditions = copySet(snapshot.disabledConditions) end

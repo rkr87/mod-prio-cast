@@ -25,7 +25,43 @@ if testHooks then
 	testHooks.clientUnitSpecs = CLIENT_UNIT_SPECS
 	testHooks.parseConditionGroups = SplitConditionGroups
 	testHooks.explainConditionExpression = ExplainConditionExpression
+	testHooks.validateCondition = ValidateConditionExpression
+	testHooks.itemRowToken = ItemRowToken
+	testHooks.parseItemRowToken = ParseItemRowToken
+	testHooks.invalidateItems = function() WoWItemAPI.invalidate() end
+	testHooks.itemPickerEquipped = function() return WoWItemAPI.enumerateEquipped() end
+	testHooks.itemPickerBags = function() return WoWItemAPI.enumerateBags() end
+	testHooks.isItemRowKnown = function(itemId) return IsSpellKnown(ItemRowToken(itemId) or "") end
+	testHooks.serialiseRows = function(rows, mode, enabledOnly) return SerialiseRotationRows(rows, mode, enabledOnly) end
+	testHooks.resetRows = function() for i = #rotationRows, 1, -1 do rotationRows[i] = nil end rotationRows[1] = { spell = "", conditions = "", target = "" } end
 	testHooks.validateRotationImport = ValidateRotationImport
+	testHooks.validSpellName = ValidSpellName
+	testHooks.isSpellKnown = IsSpellKnown
+	testHooks.isItemCarried = IsItemCarried
+	testHooks.isItemRowMissingItem = IsItemRowMissingItem
+	-- Resolved lazily: ServerRuleWarnings loads after this file.
+	testHooks.analyseMissingItemRows = function(rows) return AnalyseMissingItemRows(rows) end
+	testHooks.analyseUnlearntRows = function(rows) return AnalyseUnlearntRows(rows) end
+	testHooks.serverRuleWarningForRow = function(row) return GetServerDisabledRuleWarning(row) end
+	testHooks.initialiseRows = function(rows) return InitialiseRotationRows(rows) end
+	-- Also resolved lazily: ServerRuleWarnings loads after this file, so reading
+	-- the function now would capture nil.
+	testHooks.conditionReferencesFocus = function(text) return ConditionReferencesFocus(text) end
+	testHooks.buildStoredSyncText = BuildStoredSyncText
+	testHooks.setRotationRowSpell = function(name, index) return SetRotationRowSpell(name, index) end
+	testHooks.refreshAvailability = function() return RefreshRotationAvailabilityState() end
+	testHooks.rotationRows = function() return rotationRows end
+	testHooks.validateImport = function(text) return ValidateRotationImport(text) end
+	testHooks.showSpellButtonTooltip = function(button, text) return ShowSpellButtonTooltip(button, text) end
+	testHooks.spellDisplayData = function(text) return SpellDisplayData(text) end
+	testHooks.pickerTooltipAction = function(entry) return CreatePickerEntryTooltipAction(entry) end
+	testHooks.themeColour = function(name) return THEME[name] or THEME.text end
+	testHooks.isPickerSpellOfferable = function(spell) return IsPickerSpellOfferable(spell) end
+	testHooks.spellPickerResults = function(query) return GetSpellPickerResults(query) end
+	testHooks.parseItemWireToken = ParseItemWireToken
+	testHooks.spellRowLabel = SpellRowLabel
+	testHooks.parseRotationText = ParseRotationText
+	testHooks.resolveImportedSpellNames = ResolveImportedSpellNames
 	testHooks.targetSpecs = TARGETS
 	testHooks.targetLabels = TARGET_LABELS
 	testHooks.listDisplayIcon = function(...) return ApplicationPorts.macroIcons.display(...) end
@@ -38,8 +74,9 @@ if testHooks then
 	testHooks.resolveSpell = ResolveSpell
 	testHooks.getHighestRank = function(name) return GetHighestSpellRank(name) end
 	testHooks.ensureDefaultMacro = function() return EnsureDefaultTriggerMacro() end
-	testHooks.configureTriggerSpell = function(...) return ApplicationPorts.triggerMacro.configure(...) end
 	testHooks.flushMacroUpdate = function() return ApplyQueuedTriggerMacro() end
+	testHooks.configureTriggerItem = function(...) return ApplicationPorts.triggerMacro.configureItem(...) end
+	testHooks.setCarrierSpell = function(id) TRIGGER_CARRIER_SPELL_ID = tonumber(id) end
 end
 function GetRotationRowsViewModel() return CopyRotationRows(rotationRows) end
 function GetRotationRowViewModel(rowIndex) return rotationRows[rowIndex] and CopyRotationRows({ rotationRows[rowIndex] })[1] or nil end

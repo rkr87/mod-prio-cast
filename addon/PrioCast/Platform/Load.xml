@@ -3,6 +3,7 @@
     <Script file="GlobalBinding.lua" />
     <Script file="UnitAPI.lua" />
     <Script file="SpellbookAPI.lua" />
+    <Script file="ItemAPI.lua" />
     <Script file="MacroAPI.lua" />
     <Script file="ChatAPI.lua" />
     <Script file="RuntimeAPI.lua" />

@@ -55,7 +55,12 @@ end
 
 function GetServerDisabledRuleWarning(row)
 	local warning = { any = false, conditions = {}, disabledConditionAtoms = {}, conditionTarget = false, target = false, focusDisabled = false }
-	if type(row) ~= "table" or row.enabled == false then return warning end
+	-- Report the rule for every saved row, enabled or not. "Enabled" is about
+	-- whether a row will run, not whether the server would reject its conditions,
+	-- and a row is force-disabled for an unlearnt spell: returning early here made
+	-- the condition and target warnings vanish for exactly the rows that still
+	-- had something to tell the player.
+	if type(row) ~= "table" then return warning end
 	warning.focusDisabled = (ConditionReferencesFocus(row.conditions) or TrimLowerText(row.target) == "focus") and FocusSpecDisabled() or false
 	local seen = {}
 	local function addCondition(name, atom)
@@ -98,11 +103,44 @@ function GetServerDisabledRuleWarning(row)
 	return warning
 end
 
+-- Rows naming a spell the player has not learnt. Like a missing item these do
+-- not block a sync, so the list border and tooltip report them as warnings.
+function AnalyseUnlearntRows(rows)
+	-- Initialise force-disables an unlearnt row, so the enabled flag cannot be
+	-- used as the filter here: it would exclude exactly the rows we are looking
+	-- for and this check could never fire. forcedDisabled is set only for a
+	-- named spell the player does not know and that is not a missing item.
+	for _, row in ipairs(InitialiseRotationRows(type(rows) == "table" and rows or {})) do
+		local spell = TrimText(row.spell or "")
+		if spell ~= "" and row.forcedDisabled == true and not IsItemRowMissingItem(spell) then return true end
+	end
+	return false
+end
+
+-- Rows naming an item the player is not carrying. They stay in the rotation and
+-- stay synced; the list tooltip flags them in orange like an unlearnt spell.
+function AnalyseMissingItemRows(rows)
+	local report = { any = false, affectedRows = 0, rows = {}, names = {} }
+	for index, row in ipairs(InitialiseRotationRows(type(rows) == "table" and rows or {})) do
+		local spell = TrimText(row.spell or "")
+		if spell ~= "" and (row.enabled ~= false or row.forcedDisabled == true) and IsItemRowMissingItem(spell) then
+			report.any = true
+			report.affectedRows = report.affectedRows + 1
+			report.rows[index] = true
+			local label = SpellRowLabel(spell)
+			if label and label ~= "" then report.names[#report.names + 1] = label end
+		end
+	end
+	return report
+end
+
 function AnalyseServerDisabledRows(rows)
 	local report = { any = false, focusDisabled = false, affectedRows = 0, conditionRows = 0, targetRows = 0, rows = {}, names = {} }
 	local normalised = InitialiseRotationRows(type(rows) == "table" and rows or {})
 	for index, row in ipairs(normalised) do
-		if row.enabled ~= false then
+		-- A row the player switched off is not worth reporting, but a row the addon
+		-- disabled for an unlearnt spell is: its conditions still apply once learnt.
+		if row.enabled ~= false or row.forcedDisabled == true then
 			local warning = GetServerDisabledRuleWarning(row)
 			if warning.any then
 				report.any = true

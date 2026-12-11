@@ -11,7 +11,7 @@ namespace PrioCast::Conditions
         "enemiesinfront", "alliesinfront", "helpers", "harmers", "distance", "distance3d", "behind", "infront", "level",
         "aura", "auratime", "ready", "usable", "candispel", "pet", "moving", "slowed", "stunned",
         "incapacitated", "disoriented", "feared", "silenced", "disarmed", "cycloned", "horrored", "targeting",
-        "isplayer", "isboss", "battleground", "item", "class"
+        "isplayer", "isboss", "battleground", "item", "isequipped", "class"
     };
 
     inline constexpr std::string_view TARGET_SPEC_TYPES[] = {

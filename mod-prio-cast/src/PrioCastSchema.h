@@ -15,6 +15,7 @@ namespace PrioCast::Server
   `player_guid` BIGINT UNSIGNED NOT NULL,
   `priority` TINYINT UNSIGNED NOT NULL,
   `spell_id` INT UNSIGNED NOT NULL,
+  `item_id` INT UNSIGNED NOT NULL DEFAULT 0,
   `has_conditions` TINYINT UNSIGNED NOT NULL DEFAULT 0,
   `no_power_policy` TINYINT UNSIGNED NOT NULL DEFAULT 1,
   `condition_ast` MEDIUMTEXT NOT NULL,

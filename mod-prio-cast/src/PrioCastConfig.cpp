@@ -17,8 +17,12 @@ namespace PrioCast::Server
 {
     std::atomic<uint32_t> g_maxEntries{ MAX_ENTRIES_HARD };
     std::atomic<uint8_t> g_maxClientDebugLevel{ DEBUG_LEVEL_ERRORS };
-    std::atomic<uint32_t> g_triggerSpellId{ 47322 };
-    std::atomic<bool> g_triggerAutoLearn{ true };
+    // Defaults mirror conf/mod-prio-cast.conf.dist.
+    constexpr uint32_t TRIGGER_ITEM_ID_DEFAULT = 60010;
+    constexpr uint32_t TRIGGER_CARRIER_SPELL_ID_DEFAULT = 42292;
+    std::atomic<uint32_t> g_triggerItemId{ TRIGGER_ITEM_ID_DEFAULT };
+    std::atomic<uint32_t> g_triggerCarrierSpellId{ TRIGGER_CARRIER_SPELL_ID_DEFAULT };
+    std::atomic<bool> g_triggerItemAutoGrant{ true };
 
 namespace
 {
@@ -136,8 +140,9 @@ namespace
             }
             g_pcConfig.disabled.insert(canonical.empty() ? name : canonical);
         }
-        g_triggerSpellId.store(static_cast<uint32>(sConfigMgr->GetOption<uint32>("PrioCast.TriggerSpellId", 47322)));
-        g_triggerAutoLearn.store(sConfigMgr->GetOption<bool>("PrioCast.TriggerAutoLearn", true));
+        g_triggerItemId.store(static_cast<uint32>(sConfigMgr->GetOption<uint32>("PrioCast.TriggerItemId", TRIGGER_ITEM_ID_DEFAULT)));
+        g_triggerCarrierSpellId.store(static_cast<uint32>(sConfigMgr->GetOption<uint32>("PrioCast.TriggerCarrierSpellId", TRIGGER_CARRIER_SPELL_ID_DEFAULT)));
+        g_triggerItemAutoGrant.store(sConfigMgr->GetOption<bool>("PrioCast.TriggerItemAutoGrant", true));
 
         std::vector<std::string> disabledNames(g_pcConfig.disabled.begin(), g_pcConfig.disabled.end());
         std::sort(disabledNames.begin(), disabledNames.end());
@@ -148,8 +153,9 @@ namespace
             << ";protocol=" << PRIOCAST_PROTOCOL_VERSION
             << ";enabled=" << (g_pcConfig.enabled ? 1 : 0)
             << ";maxEntries=" << maxEntries
-            << ";triggerSpell=" << static_cast<uint32>(g_triggerSpellId.load(std::memory_order_relaxed))
-            << ";triggerAutoLearn=" << (g_triggerAutoLearn.load(std::memory_order_relaxed) ? 1 : 0)
+            << ";triggerItem=" << static_cast<uint32>(g_triggerItemId.load(std::memory_order_relaxed))
+            << ";triggerCarrier=" << static_cast<uint32>(g_triggerCarrierSpellId.load(std::memory_order_relaxed))
+            << ";triggerItemAutoGrant=" << (g_triggerItemAutoGrant.load(std::memory_order_relaxed) ? 1 : 0)
             << ";disabled=";
         for (size_t i = 0; i < disabledNames.size(); ++i)
         {
@@ -164,10 +170,11 @@ namespace
         }
         g_pcConfig.compatibilitySignature = signature.str();
 
-        LOG_INFO("server.loading", "PrioCast: config loaded (enabled={}, maxEntries={}, maxClientLogLevel={}, disabledConditions={}, triggerSpell={}, triggerAutoLearn={})",
+        LOG_INFO("server.loading", "PrioCast: config loaded (enabled={}, maxEntries={}, maxClientLogLevel={}, disabledConditions={}, triggerItem={}, triggerCarrier={}, triggerItemAutoGrant={})",
             g_pcConfig.enabled ? 1 : 0, maxEntries, DebugLevelName(maxClientLogLevel), static_cast<int>(g_pcConfig.disabled.size()),
-            static_cast<uint32>(g_triggerSpellId.load(std::memory_order_relaxed)),
-            g_triggerAutoLearn.load(std::memory_order_relaxed) ? 1 : 0);
+            static_cast<uint32>(g_triggerItemId.load(std::memory_order_relaxed)),
+            static_cast<uint32>(g_triggerCarrierSpellId.load(std::memory_order_relaxed)),
+            g_triggerItemAutoGrant.load(std::memory_order_relaxed) ? 1 : 0);
         g_pcConfigLoaded.store(true, std::memory_order_release);
     }
 

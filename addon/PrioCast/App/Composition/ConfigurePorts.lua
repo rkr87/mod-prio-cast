@@ -4,6 +4,11 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
+local ProfessionSkills = _G.PrioCastModules and _G.PrioCastModules.ProfessionSkills
+local function IsNonRotationSpellId(id)
+	return ProfessionSkills ~= nil and ProfessionSkills.isNonRotationSpellId(id)
+end
+
 ApplicationPorts.getUnitIdentity = function(token) return WoWUnitAPI.getIdentity(token) end
 ApplicationPorts.unitExists = function(token)
 	local identity = WoWUnitAPI.getIdentity(token)
@@ -24,8 +29,9 @@ ApplicationPorts.lists = {
 }
 ApplicationPorts.rotationDraft = { persist = PersistRotationDraft }
 ApplicationPorts.triggerMacro = {
-	configure = ConfigureTriggerSpell,
-	isKnown = IsConfiguredTriggerSpellKnown,
+	configureItem = ConfigureTriggerItem,
+	setCarrierSpell = function(id) TRIGGER_CARRIER_SPELL_ID = tonumber(id) end,
+	isKnown = IsConfiguredTriggerItemHeld,
 	ensureDefault = EnsureDefaultMacro,
 	applyDefault = ApplyDefaultMacro,
 	applyForList = ApplyMacroForList,
@@ -51,12 +57,39 @@ ApplicationPorts.spellbook = {
 	scan = function(...) return Spellbook:Scan(...) end,
 	resolve = function(...) return Spellbook:Resolve(...) end,
 	isKnown = function(...) return Spellbook:IsKnown(...) end,
+	-- A spell the player has not learnt has no spellbook slot, so neither client
+	-- API can answer for it: it is left in the picker as an unlearnt option.
+	--
+	-- Profession skills share the General tab with real spells, so only the id
+	-- separates them: names are localised and Herbalism reads "Herb Gathering".
+	isNonRotationSpell = function(id)
+		return IsNonRotationSpellId(id)
+	end,
+	-- The spellbook slot for a name, or nil when this character has not learnt it.
+	slotOf = function(name)
+		local entry = Spellbook:GetHighestRank(name or "")
+		return entry and entry.slot or nil
+	end,
+	-- IsPassiveSpell is slot-indexed on 3.3.5a and returns 1 or nil.
+	isPassive = function(slot)
+		local api = WoWSpellAPI and WoWSpellAPI.isPassiveSpell
+		if not slot or not api then return false end
+		local ok, passive = pcall(api, slot, "spell")
+		return ok and (passive == 1 or passive == true)
+	end,
 	highestRank = function(...) return Spellbook:GetHighestRank(...) end,
 	classSpellMetadata = function(...) return Spellbook:GetClassSpellMetadata(...) end,
 	catalogue = function(...) return Spellbook:GetCatalogue(...) end,
+	-- Learned spells plus this class's not-yet-trained spells, for the picker.
+	offerableCatalogue = function(...) return Spellbook:GetOfferableCatalogue(...) end,
 	rankSnapshot = function(...) return Spellbook:GetHighestRankSnapshot(...) end,
 	displayData = function(...) return Spellbook:GetDisplayData(...) end,
 	displayIcon = function(...) return Spellbook:GetDisplayIcon(...) end,
+}
+ApplicationPorts.items = {
+	equipped = function() return WoWItemAPI.enumerateEquipped() end,
+	bags = function() return WoWItemAPI.enumerateBags() end,
+	isEquipped = function(itemId) return WoWItemAPI.isEquipped(itemId) end,
 }
 ApplicationPorts.preferences = {
 	initialise = InitialiseSavedVariables,

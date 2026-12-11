@@ -1,23 +1,41 @@
-// AzerothCore player lifecycle and trigger-spell hook adapter.
+// AzerothCore player lifecycle and item-use hook adapters.
 #include "PrioCastHooks.h"
 #include "PrioCastInternal.h"
+#include "PrioCastItemTrigger.h"
 
-#include "Duration.h"
-#include "ObjectAccessor.h"
 #include "Player.h"
+#include "ItemTemplate.h"
 #include "Spell.h"
-#include "SpellInfo.h"
+#include "SpellMgr.h"
+
+#include <type_traits>
 
 namespace PrioCast::Server
 {
+    namespace
+    {
+        constexpr uint32 LEGACY_TRIGGER_SPELL_ID = 47322;   // Dragonblight Test Spell 02
+        constexpr uint8 ALL_SPEC_MASKS = 255;               // the core's SPEC_MASK_ALL
+    }
+
     PrioCastPlayerScript::PrioCastPlayerScript() : PlayerScript("PrioCastPlayerScript") { }
+
+    void RemoveLegacyTriggerSpell(Player* player)
+    {
+        if (!player) return;
+        // Old AC: (spell, disabled, learnLowRank, specMask); current AC: (spell, specMask, onlyTemporary, send).
+        if constexpr (std::is_same_v<decltype(&Player::removeSpell), void (Player::*)(uint32, uint8, bool, bool)>)
+            player->removeSpell(LEGACY_TRIGGER_SPELL_ID, ALL_SPEC_MASKS, false);
+        else
+            player->removeSpell(LEGACY_TRIGGER_SPELL_ID, false, true, ALL_SPEC_MASKS);
+    }
 
     void PrioCastPlayerScript::OnPlayerLogin(Player* player)
     {
         EnsurePrioCastConfig();
-        if (!g_triggerAutoLearn.load(std::memory_order_relaxed)) return;
-        uint32 const id = g_triggerSpellId.load(std::memory_order_relaxed);
-        if (id && !player->HasSpell(id)) player->learnSpell(id);
+        RemoveLegacyTriggerSpell(player);
+        if (!g_triggerItemAutoGrant.load(std::memory_order_relaxed)) return;
+        GrantTriggerItem(player);
     }
 
     void PrioCastPlayerScript::OnPlayerLogout(Player* player)
@@ -25,17 +43,15 @@ namespace PrioCast::Server
         if (player) CleanupPlayerTransientState(player->GetGUID().GetCounter());
     }
 
-    void PrioCastPlayerScript::OnPlayerSpellCast(Player* player, Spell* spell, bool /*skipCheck*/)
+    bool PrioCastPlayerScript::OnPlayerCanCastItemUseSpell(Player* player, Item* item, SpellCastTargets const& /*targets*/, uint8 castCount, uint32 /*glyphIndex*/)
     {
+        if (!player || !item || !IsTriggerItem(item->GetEntry())) return true;
         EnsurePrioCastConfig();
-        if (!spell || !IsPrioCastEnabled()) return;
-        if (spell->m_spellInfo->Id != g_triggerSpellId.load(std::memory_order_relaxed)) return;
-
-        ObjectGuid guid = player->GetGUID();
-        player->m_Events.AddEventAtOffset([guid]()
-        {
-            if (Player* current = ObjectAccessor::FindPlayer(guid))
-                EvaluateStoredPayload(current);
-        }, Milliseconds(1));
+        if (ItemTemplate const* proto = item->GetTemplate())
+            if (SpellInfo const* carrier = sSpellMgr->GetSpellInfo(proto->Spells[0].SpellId))
+                Spell::SendCastResult(player, carrier, castCount, SPELL_FAILED_DONT_REPORT);
+        HandleTriggerItemUse(player, item);
+        return false;
     }
+
 }

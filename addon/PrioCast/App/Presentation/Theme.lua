@@ -123,7 +123,7 @@ function UITheme.new(theme, addonFolder, createFrame, clampNumber, getTooltip)
 					self:SetBackdropColor(fill[1], fill[2], fill[3], theme.alpha.opaque)
 				end
 				if self.SetBackdropBorderColor then
-					local border = self._pcWarningBorder or self._pcFocusWarningBorder or (self._pcDanger and theme.blockedEdge or (self._pcActive and theme.accentEdge or theme.border))
+					local border = self._pcInvalidConditionBorder or self._pcWarningBorder or self._pcFocusWarningBorder or (self._pcDanger and theme.blockedEdge or (self._pcActive and theme.accentEdge or theme.border))
 					self:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or theme.alpha.opaque)
 				end
 			end)
@@ -203,9 +203,11 @@ end
 
 _G.PrioCastModules.UITheme = UITheme
 
+-- Border precedence, most severe first: red, then orange, then purple.
 local function RefreshWarningBorder(frame)
 	if not frame or not frame.SetBackdropBorderColor then return end
-	local edge = frame._pcInvalidConditionBorder or frame._pcWarningBorder or frame._pcFocusWarningBorder or (frame._pcActive and THEME.accentEdge or THEME.border)
+	local edge = frame._pcInvalidConditionBorder or frame._pcWarningBorder
+		or frame._pcFocusWarningBorder or (frame._pcActive and THEME.accentEdge or THEME.border)
 	frame:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4] or THEME.alpha.opaque)
 end
 
@@ -221,8 +223,8 @@ function SetInvalidConditionBorder(frame, warned)
 	RefreshWarningBorder(frame)
 end
 
-function SetFocusWarningBorder(frame, warned, serverPriority)
+function SetFocusWarningBorder(frame, warned)
 	if not frame then return end
-	frame._pcFocusWarningBorder = warned and not serverPriority and THEME.focusPurple or nil
+	frame._pcFocusWarningBorder = warned and THEME.focusPurple or nil
 	RefreshWarningBorder(frame)
 end

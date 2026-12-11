@@ -4,9 +4,16 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
-function CreateSelectSpellAction(picker, spellName)
+function CreateSelectSpellAction(picker, result)
 	return function()
-		SetPickedSpell(spellName, picker.rowIndex)
+		-- Older call sites pass a bare spell name; new results are tables that
+		-- can also describe an item.
+		if type(result) ~= "table" then result = { name = result, kind = "spell" } end
+		if result.kind == "item" then
+			SetPickedSpell(ItemRowToken(result.itemId), picker.rowIndex)
+		else
+			SetPickedSpell(result.name, picker.rowIndex)
+		end
 		picker:Hide()
 	end
 end
@@ -17,7 +24,83 @@ function CreateUseTypedSpellAction(picker, editBox)
 	end
 end
 
-function GetSpellPickerResults(query) return SearchSpellCatalogue(query) end
+-- Hovering a picker row shows what it would add: an item's own tooltip for
+-- items, the spell's for spells.
+function CreatePickerEntryTooltipAction(entry)
+	return function(button)
+		if not GameTooltip or type(entry) ~= "table" then return end
+		if entry.itemId then return ShowSpellButtonTooltip(button, ItemRowToken(entry.itemId)) end
+		-- Ask by id: the catalogue's name is display data and may not even match
+		-- the client's text on a localised client.
+		local spellRef = tonumber(entry.id) and ("#" .. tostring(entry.id)) or entry.name
+		if spellRef and TrimText(tostring(spellRef)) ~= "" then ShowSpellButtonTooltip(button, tostring(spellRef)) end
+	end
+end
+
+-- The picker offers spells first, then equipped/bag items. Items are tagged so
+-- the row can carry the token the payload builder understands.
+function GetItemPickerResults(query)
+	query = TrimLowerText(query or "")
+	local results = {}
+	local function matches(name) return query == "" or tostring(name or ""):lower():find(query, 1, true) end
+	for _, item in ipairs(ApplicationPorts.items.equipped and ApplicationPorts.items.equipped() or {}) do
+		if matches(item.name) then
+			results[#results + 1] = { name = item.name, icon = item.icon, kind = "item", itemId = item.id, rank = 0,
+				label = PrioCastLocalise("UI_PICKER_EQUIPPED_ITEM", { name = tostring(item.name or ("#" .. tostring(item.id))) }) }
+		end
+	end
+	for _, item in ipairs(ApplicationPorts.items.bags and ApplicationPorts.items.bags() or {}) do
+		if matches(item.name) then
+			results[#results + 1] = { name = item.name, icon = item.icon, kind = "item", itemId = item.id, rank = 0,
+				label = PrioCastLocalise("UI_PICKER_BAG_ITEM", { name = tostring(item.name or ("#" .. tostring(item.id))) }) }
+		end
+	end
+	return results
+end
+
+-- A spell is offered only when a cast could actually be attempted: not the
+-- server's trigger, not passive, not a profession skill or campfire. IsPassiveSpell
+-- takes a spellbook slot, never an id, so unlearnt passives are marked in the
+-- class catalogue instead.
+local function SlotOf(spell)
+	local slot = tonumber(spell.slot)
+	if slot then return slot end
+	local port = ApplicationPorts.spellbook.slotOf
+	return port and port(spell.name) or nil
+end
+
+local function IsNonRotationSpell(spell)
+	local port = ApplicationPorts.spellbook.isNonRotationSpell
+	if not port then return false end
+	return port(spell.id) == true
+end
+
+-- The carrier spell is an implementation detail of the trigger item, never a row.
+local function IsTriggerSpell(spell)
+	local carrierId = tonumber(TRIGGER_CARRIER_SPELL_ID)
+	return carrierId ~= nil and tonumber(spell.id) == carrierId
+end
+
+function IsPickerSpellOfferable(spell)
+	if not spell or type(spell.name) ~= "string" or spell.name == "" then return false end
+	if IsTriggerSpell(spell) then return false end
+	if spell.passive == true then return false end
+	local slot = SlotOf(spell)
+	local isPassive = ApplicationPorts.spellbook.isPassive
+	if slot and isPassive and isPassive(slot) then return false end
+	if IsNonRotationSpell(spell) then return false end
+	return true
+end
+
+function GetSpellPickerResults(query)
+	local combined = {}
+	for _, spell in ipairs(SearchSpellCatalogue(query)) do
+		spell.kind = spell.kind or "spell"
+		if IsPickerSpellOfferable(spell) then combined[#combined + 1] = spell end
+	end
+	for _, other in ipairs(GetItemPickerResults(query)) do combined[#combined + 1] = other end
+	return combined
+end
 
 function CreateRefreshSpellPickerAction(picker)
 	return function() picker:Refresh() end

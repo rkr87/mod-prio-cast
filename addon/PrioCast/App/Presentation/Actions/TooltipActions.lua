@@ -4,6 +4,7 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 local GameTooltip = WoWUIAPI.getTooltip()
+local UNKNOWN_SPELL_ICON = _G.PrioCastModules and _G.PrioCastModules.UnknownSpellIcon
 
 function SpellDisplayData(spellText)
 	return GetSpellDisplayData(spellText, GetAccountPreference("spellIds"))
@@ -14,8 +15,41 @@ function SpellDisplayIcon(spellText)
 	return GetSpellDisplayIcon(spellText, GetAccountPreference("spellIds"))
 end
 
+-- Item rows carry "~i<id>" on the wire and "item:<id>" in the editor, but the
+-- tooltip the player wants is the item's own, exactly as a spell row shows its
+-- spell's. The id is the only thing needed: the client renders the rest.
+
+-- Always crop displayed spell icons to remove the atlas bezel, including tooltip icons.
+local function CroppedTooltipIcon(iconPath, size)
+	return "|T" .. tostring(iconPath) .. ":" .. tostring(size or 16) .. ":" .. tostring(size or 16) .. ":0:0:64:64:5:59:5:59|t"
+end
+
+local function ShowItemButtonTooltip(button, itemId, spellText)
+	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	local shown = false
+	if GameTooltip.SetItemByID then
+		local ok = pcall(GameTooltip.SetItemByID, GameTooltip, itemId)
+		shown = ok
+	end
+	if not shown then
+		-- Not in the client's item cache: link the id so the tooltip still works.
+		local link = "item:" .. tostring(itemId)
+		if GameTooltip.SetHyperlink then shown = pcall(GameTooltip.SetHyperlink, GameTooltip, link) end
+	end
+	if not shown then
+		GameTooltip:SetText(SpellRowLabel(spellText), THEME.accent[1], THEME.accent[2], THEME.accent[3])
+	end
+	if IsItemRowMissingItem(spellText) then
+		GameTooltip:AddLine(L.UI_ITEM_NOT_CARRIED_RETAINED, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
+	end
+	GameTooltip:Show()
+end
+
 function ShowSpellButtonTooltip(button, spellText)
 	if not GameTooltip or TrimText(spellText or "") == "" then return end
+	local itemId = ParseItemRowToken(spellText) or ParseItemWireToken(spellText)
+	if itemId then return ShowItemButtonTooltip(button, itemId, spellText) end
 	local spellId, spellName, rank, _, link = SpellDisplayData(spellText)
 	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
 	GameTooltip:ClearLines()
@@ -28,11 +62,27 @@ function ShowSpellButtonTooltip(button, spellText)
 		local ok = pcall(GameTooltip.SetSpellByID, GameTooltip, spellId)
 		shown = ok
 	end
+	-- The client renders an unlearnt spell's own tooltip, name and all. Orange
+	-- belongs to the picker rows and the warning lines below, not the spell's name.
+	local unlearnt = not IsSpellKnown(spellText) and not IsItemRowMissingItem(spellText)
 	if not shown then
-		GameTooltip:SetText(spellName or spellText, THEME.accent[1], THEME.accent[2], THEME.accent[3])
-		if rank and rank ~= "" then GameTooltip:AddLine(rank, THEME.serverLogText[1], THEME.serverLogText[2], THEME.serverLogText[3]) end
+		-- No client tooltip rendered, so build one: icon by id first, since ids are
+		-- locale-proof and the texture lookup answers for unlearnt spells.
+		local iconPath
+		if spellId and spellId > 0 then iconPath = SpellDisplayIcon("#" .. tostring(spellId)) end
+		if not iconPath or iconPath == UNKNOWN_SPELL_ICON then iconPath = SpellDisplayIcon(spellText) end
+		if iconPath == UNKNOWN_SPELL_ICON then iconPath = nil end
+		local title = spellName or spellText
+		if type(title) ~= "string" or title == "" then title = spellText end
+		if iconPath then title = CroppedTooltipIcon(iconPath, 16) .. " " .. title end
+		GameTooltip:SetText(title, THEME.accent[1], THEME.accent[2], THEME.accent[3])
+		if rank and rank ~= "" then
+			GameTooltip:AddLine(rank, THEME.serverLogText[1], THEME.serverLogText[2], THEME.serverLogText[3])
+		end
 	end
-	if not IsSpellKnown(spellText) then
+	if IsItemRowMissingItem(spellText) then
+		GameTooltip:AddLine(L.UI_ITEM_NOT_CARRIED_RETAINED, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
+	elseif not IsSpellKnown(spellText) then
 		GameTooltip:AddLine(L.UI_NOT_LEARNED_RETAINED_LOCALLY, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
 		local metadata = ApplicationPorts.spellbook.classSpellMetadata(spellText)
 		if metadata then
@@ -46,6 +96,8 @@ function ShowSpellButtonTooltip(button, spellText)
 				local level = tonumber(metadata.level)
 				local hint = level and PrioCastLocalise("UI_UNLEARNED_ACQUISITION_LEVEL", { source = sourceLabel, level = level })
 					or PrioCastLocalise("UI_UNLEARNED_ACQUISITION_LEVEL_UNKNOWN", { source = sourceLabel })
+				-- Every line describing an unlearnt spell reads orange, including the
+				-- acquisition hint: it is one state, not two.
 				GameTooltip:AddLine(hint, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true)
 			end
 		end
@@ -57,10 +109,6 @@ function CreateSpellButtonTooltipAction(spellText)
 	return function(button) ShowSpellButtonTooltip(button, spellText) end
 end
 
--- Always crop displayed spell icons to remove the atlas bezel, including tooltip icons.
-local function CroppedTooltipIcon(iconPath, size)
-	return "|T" .. tostring(iconPath) .. ":" .. tostring(size or 16) .. ":" .. tostring(size or 16) .. ":0:0:64:64:5:59:5:59|t"
-end
 
 local function ColourFocusReference(text)
 	text = tostring(text or "")
@@ -291,19 +339,31 @@ function CreateSavedListTooltipAction(savedName, savedText, savedRows)
 		local ruleReport = AnalyseServerDisabledRows(rows)
 		local invalidReport = AnalyseInvalidConditionRows(rows)
 		local missingFocus = not FocusUnitAvailable() and RotationReferencesFocus(rows)
+		local missingItemReport = AnalyseMissingItemRows(rows)
+		-- Every reason a list will not run is listed, most severe first, and the
+		-- missing focus goes at the top: it is the only one the player fixes on
+		-- their own, and the one whose rows silently stop firing. Listing a single
+		-- warning here would hide the others.
+		if missingFocus and not FocusSpecDisabled() then GameTooltip:AddLine(L.UI_MISSING_FOCUS_INDICATOR, THEME.focusPurple[1], THEME.focusPurple[2], THEME.focusPurple[3], true) end
 		if invalidReport.any then GameTooltip:AddLine(L.UI_LIST_INVALID_CONDITIONS_TOOLTIP, THEME.error[1], THEME.error[2], THEME.error[3], true) end
 		if ruleReport.any then GameTooltip:AddLine(L.UI_LIST_SERVER_DISABLED_RULES_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
-		if missingFocus and not FocusSpecDisabled() then GameTooltip:AddLine(L.UI_MISSING_FOCUS_INDICATOR, THEME.focusPurple[1], THEME.focusPurple[2], THEME.focusPurple[3], true) end
+		if AnalyseUnlearntRows(rows) then GameTooltip:AddLine(L.UI_LIST_UNLEARNT_SPELLS_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
+		if missingItemReport.any then GameTooltip:AddLine(L.UI_LIST_MISSING_ITEMS_TOOLTIP, THEME.warningOrange[1], THEME.warningOrange[2], THEME.warningOrange[3], true) end
 		for rowIndex, row in ipairs(rows) do
 			local condition = TrimText(row.conditions or "")
 			local target = TrimText(row.target or "")
 			local namedTarget = target:match("^unit:(.+)$")
 			local targetLabel = namedTarget and ("@unit(" .. namedTarget .. ")") or (target ~= "" and ("@" .. target) or "")
 			local spell = tostring(row.spell or "")
-			local known = spell ~= "" and IsSpellKnown(spell)
+			local known = spell ~= "" and RowIsUsable(spell)
 			local rowDisabled = row.enabled == false or not known
 			local iconPath = SpellDisplayIcon(spell)
-			local spellLabel = rowDisabled and ThemeColourMarkup("error", spell) or spell
+			local missingItem = missingItemReport.rows[rowIndex]
+			-- Unlearnt spells and un-carried items are warnings (orange); only an
+			-- invalid condition or a server rule blocks the row (red).
+			local unlearnt = not missingItem and spell ~= "" and not IsSpellKnown(spell)
+			local spellLabel = (missingItem or unlearnt) and ThemeColourMarkup("warningOrange", SpellRowLabel(spell))
+				or SpellRowLabel(spell)
 			local warning = ruleReport.rows[rowIndex]
 			local invalidWarning = invalidReport.rows[rowIndex]
 			local detail = iconPath and (CroppedTooltipIcon(iconPath, 16) .. " " .. spellLabel) or spellLabel

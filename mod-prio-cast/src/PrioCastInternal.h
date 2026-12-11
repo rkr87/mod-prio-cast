@@ -22,12 +22,11 @@ class SpellInfo;
 
 namespace PrioCast::Server
 {
-    // Wire compatibility is exact-match. Increment this whenever addon/server
-    // command or response formats change incompatibly. For every addon release
-    // that keeps this protocol, update MAX_ADDON_VERSION to advertise the latest.
-    inline constexpr uint32_t PRIOCAST_PROTOCOL_VERSION = 1;
-    inline constexpr char PRIOCAST_MODULE_VERSION[] = "1.0.11";
-    inline constexpr char MAX_ADDON_VERSION[] = "1.0.6";
+    // Exact-match wire version. Bump on any incompatible change; protocol 2 adds
+    // the "~i<itemId>" row marker, which a protocol 1 server reads as a spell.
+    inline constexpr uint32_t PRIOCAST_PROTOCOL_VERSION = 2;
+    inline constexpr char PRIOCAST_MODULE_VERSION[] = "2.0.0";
+    inline constexpr char MAX_ADDON_VERSION[] = "2.0.0";
     inline constexpr uint32_t MAX_ENTRIES_HARD = 32;
     inline constexpr uint8_t DEBUG_LEVEL_OFF = 0;
     inline constexpr uint8_t DEBUG_LEVEL_CASTS = 1;
@@ -44,8 +43,9 @@ namespace PrioCast::Server
 
     extern std::atomic<uint32_t> g_maxEntries;
     extern std::atomic<uint8_t> g_maxClientDebugLevel;
-    extern std::atomic<uint32_t> g_triggerSpellId;
-    extern std::atomic<bool> g_triggerAutoLearn;
+    extern std::atomic<uint32_t> g_triggerItemId;
+    extern std::atomic<uint32_t> g_triggerCarrierSpellId;
+    extern std::atomic<bool> g_triggerItemAutoGrant;
 
     std::string ToLower(std::string value);
     std::string Trim(std::string value);
@@ -83,6 +83,21 @@ namespace PrioCast::Server
     SpellCastResult ProbeCast(Player* player, Unit* castTarget, uint32_t spellId);
     bool TargetFullyImmune(Player* player, Unit* castTarget, SpellInfo const* spellInfo);
     bool IsCastable(Player* player, Unit* castTarget, uint32_t spellId);
+    // Item probes for the isequipped condition and item rows.
+    // A worn copy of the item, as opposed to one sitting in a bag. Resolved
+    // through GetItemByEntry, since Player has no public IsEquippedItem.
+    bool IsEquippedItem(Player* player, uint32_t itemId);
+    uint32_t ItemIdForName(std::string const& name);
+    // Item rows: possession gate plus the actual use attempt.
+    enum class UseItemResult { Ok, NotOwned, UseFailed };
+    bool IsItemUsableBy(Player* player, uint32_t itemId);
+    // The item's first on-use spell, or 0 when it has none. Lets the caller
+    // check cooldowns and report a reason before the core takes over.
+    uint32_t ItemOnUseSpell(Player* player, uint32_t itemId);
+    // Works with either Player::HasSpellCooldown or SpellHistory::HasCooldown.
+    bool ItemSpellOnCooldown(Player* player, uint32_t spellId, uint32_t itemId);
+    UseItemResult UseOwnedItem(Player* player, uint32_t itemId, Unit* target);
+    char const* UseItemResultName(UseItemResult result);
     char const* CastResultName(SpellCastResult result);
     uint32_t CountUnitsInRange(WorldObject const* object, Unit const* reference, float radius, bool hostile);
     uint32_t CountUnitsInFront(Unit* centre, float radius, bool hostile);
@@ -116,7 +131,9 @@ namespace PrioCast::Server
     std::string GetStoredRotationName(uint64_t guid);
 
     enum class SaveResult { Ok, Empty, TooLong, InvalidChars, NoEntries, TooManyEntries, PersistenceFailure };
-    SaveResult SavePayloadFromWire(uint64_t guidKey, std::string const& payload, std::string const& rotationName, size_t sizeCap, uint32_t& entriesOut, uint32_t& invalidRowsOut);
+    bool IsNonRotationSpellId(uint32_t spellId);
+    bool IsNonRotationSpellRow(uint32_t spellId);
+    SaveResult SavePayloadFromWire(uint64_t guidKey, std::string const& payload, std::string const& rotationName, size_t sizeCap, uint32_t& entriesOut, uint32_t& invalidRowsOut, uint32_t& nonRotationRowsOut);
 
     struct ChunkUpload
     {

@@ -219,7 +219,8 @@ namespace
             || beforeColon == "ready" || beforeColon.compare(0, 6, "ready(") == 0
             || beforeColon == "usable" || beforeColon.compare(0, 7, "usable(") == 0
             || beforeColon == "aura" || beforeColon.compare(0, 5, "aura(") == 0
-            || beforeColon == "auratime" || beforeColon.compare(0, 9, "auratime(") == 0;
+            || beforeColon == "auratime" || beforeColon.compare(0, 9, "auratime(") == 0
+            || beforeColon == "isequipped";
         bool inQuote = false;
         for (size_t index = 0; index < raw.size(); ++index)
         {
@@ -293,7 +294,8 @@ namespace
         auto supportsColonReference = [&]()
         {
             return field == "casting" || field == "candispel" || field == "aura" || field == "auratime"
-                || field == "item" || field == "stance" || field == "ready" || field == "usable" || field == "class";
+                || field == "item" || field == "isequipped" || field == "stance" || field == "ready"
+                || field == "usable" || field == "class";
         };
         auto supportsBareForm = [&]()
         {
@@ -466,6 +468,15 @@ namespace
                 if (normalized == "magic" || normalized == "disease" || normalized == "curse"
                     || normalized == "poison" || normalized == "enrage") return false;
                 out.spellName = dispelRef;
+                out.hasArg = true;
+                return true;
+            }
+            // isequipped takes a bare item reference only; a stack/count comparison
+            // would be meaningless because a player holds at most one of an item.
+            if (field == "isequipped")
+            {
+                out.field = field;
+                out.arg = arg;
                 out.hasArg = true;
                 return true;
             }

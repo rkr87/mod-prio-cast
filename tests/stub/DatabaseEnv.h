@@ -35,6 +35,7 @@ struct StubParsedRotationRow {
     uint64 guid = 0;
     std::string priority = "1";
     std::string spellId = "5308";
+    std::string itemId = "0";
     std::string hasConditions = "0";
     std::string noPowerPolicy = "0";
     std::string conditionAst = "0;";
@@ -127,7 +128,7 @@ public:
             for (auto const& r : preloadParsedRows) {
                 Field guid; guid.u64 = r.guid;
                 auto text = [](std::string const& value) { Field f; f.str = value; return f; };
-                res->rows.push_back({ std::move(guid), text(r.priority), text(r.spellId), text(r.hasConditions),
+                res->rows.push_back({ std::move(guid), text(r.priority), text(r.spellId), text(r.itemId), text(r.hasConditions),
                     text(r.noPowerPolicy), text(r.conditionAst), text(r.targets) });
             }
             return res;
