@@ -120,4 +120,5 @@ The addon and server must use the same protocol to communicate. Addon release nu
 
 | Protocol | Latest server release | Latest addon release | Status |
 | --- | --- | --- | --- |
-| 1 | 1.0.11 | 1.0.6 | Current |
+| 2 | 2.0.0 | 2.0.0 | Current |
+| 1 | 1.0.11 | 1.0.6 | Legacy |
