@@ -55,6 +55,16 @@ namespace
         return session && session->GetSecurity() >= SEC_GAMEMASTER;
     }
 
+    std::string DroppedRowsSuffix(uint32 invalidConditionRows, uint32 nonRotationRows)
+    {
+        std::string out;
+        if (invalidConditionRows)
+            out += "; invalid-condition rows rejected: " + std::to_string(invalidConditionRows) + "; reason: invalid-condition";
+        if (nonRotationRows)
+            out += "; non-rotation rows rejected: " + std::to_string(nonRotationRows) + "; reason: profession, passive or trigger spell";
+        return out;
+    }
+
     bool IsValidRotationName(std::string const& name)
     {
         if (name.empty() || name.size() > 24) return false;
@@ -290,8 +300,8 @@ namespace
                 SystemMsg(player, "sync cooldown — wait " + std::to_string((waitMs + 999) / 1000) + "s before uploading another rotation");
                 return true;
             }
-            uint32 entries = 0, invalidRows = 0;
-            switch (SavePayloadFromWire(guidKey, payload, rotationName, MAX_SET_UPLOAD, entries, invalidRows))
+            uint32 entries = 0, invalidRows = 0, nonRotationRows = 0;
+            switch (SavePayloadFromWire(guidKey, payload, rotationName, MAX_SET_UPLOAD, entries, invalidRows, nonRotationRows))
             {
             case SaveResult::Empty:
                 SystemMsg(player, "rotation upload is empty");
@@ -303,7 +313,7 @@ namespace
                 SystemMsg(player, "rotation upload contains invalid characters");
                 return true;
             case SaveResult::NoEntries:
-                SystemMsg(player, "rotation upload contains no valid entries" + (invalidRows ? "; invalid-condition rows rejected: " + std::to_string(invalidRows) + "; reason: invalid-condition" : ""));
+                SystemMsg(player, "rotation upload contains no valid entries" + DroppedRowsSuffix(invalidRows, nonRotationRows));
                 return true;
             case SaveResult::TooManyEntries:
                 SystemMsg(player, "rotation has more than " + std::to_string(g_maxEntries.load(std::memory_order_relaxed)) + " entries — rejected");
@@ -312,7 +322,7 @@ namespace
                 SystemMsg(player, "rotation could not be saved because the database transaction failed to start; existing rotation was left unchanged");
                 return true;
             case SaveResult::Ok:
-                SystemMsg(player, "rotation saved (" + std::to_string(entries) + " entries" + (invalidRows ? "; invalid-condition rows rejected: " + std::to_string(invalidRows) + "; reason: invalid-condition" : "") + ")");
+                SystemMsg(player, "rotation saved (" + std::to_string(entries) + " entries" + DroppedRowsSuffix(invalidRows, nonRotationRows) + ")");
                 return true;
             }
             return true;
@@ -471,15 +481,15 @@ namespace
                     SystemMsg(player, "sync cooldown — wait " + std::to_string((waitMs + 999) / 1000) + "s before uploading another rotation");
                     return true;
                 }
-                uint32 entries = 0, invalidRows = 0;
-                switch (SavePayloadFromWire(guidKey, assembled, assembledRotationName, MAX_PAYLOAD, entries, invalidRows))
+                uint32 entries = 0, invalidRows = 0, nonRotationRows = 0;
+                switch (SavePayloadFromWire(guidKey, assembled, assembledRotationName, MAX_PAYLOAD, entries, invalidRows, nonRotationRows))
                 {
                 case SaveResult::Ok:
-                    SystemMsg(player, "rotation saved (" + std::to_string(entries) + " entries" + (invalidRows ? "; invalid-condition rows rejected: " + std::to_string(invalidRows) + "; reason: invalid-condition" : "") + ", " + std::to_string(completedChunks)
+                    SystemMsg(player, "rotation saved (" + std::to_string(entries) + " entries" + DroppedRowsSuffix(invalidRows, nonRotationRows) + ", " + std::to_string(completedChunks)
                         + " chunks) — run it with the PrioCast action-bar macro; trigger spell " + std::to_string(g_triggerSpellId.load(std::memory_order_relaxed)) + " is used by the action-bar macro");
                     return true;
                 case SaveResult::NoEntries:
-                    SystemMsg(player, "assembled payload has no valid entries" + (invalidRows ? "; invalid-condition rows rejected: " + std::to_string(invalidRows) + "; reason: invalid-condition" : "") + " — discarded");
+                    SystemMsg(player, "assembled payload has no valid entries" + DroppedRowsSuffix(invalidRows, nonRotationRows) + " — discarded");
                     return true;
                 case SaveResult::TooLong:
                     SystemMsg(player, "assembled payload still too long — trim the list");

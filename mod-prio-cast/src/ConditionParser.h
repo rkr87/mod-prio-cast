@@ -36,7 +36,9 @@ namespace PrioCast::Conditions
     struct Entry
     {
         std::string cond;
-        uint32_t spellId = 0;
+        uint32_t spellId = 0;          // spell rows
+        uint32_t itemId = 0;           // item rows (~i<id>)
+        bool isItem = false;
         std::vector<std::vector<Atom>> groups;
         std::vector<std::string> targets;
         bool hasConditions = false;

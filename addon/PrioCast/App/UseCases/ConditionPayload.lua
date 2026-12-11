@@ -4,9 +4,6 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
-------------------------------------------------------------------------------
--- entry parsing: "[a,b][c] SpellName" -> "[a,b][c]~spellId"
-------------------------------------------------------------------------------
 function ParseEntry(line, resolveClientUnits)
 	local rest = line
 	local conds = ""
@@ -50,6 +47,10 @@ function ParseEntry(line, resolveClientUnits)
 		return nil
 	end
 
+	-- Item rows carry the item id so the server can verify possession.
+	local itemId = ParseItemRowToken(spellName) or ParseItemWireToken(spellName)
+	if itemId then return conds .. "~i" .. itemId end
+
 	local id = ResolveSpell(spellName)
 	if not id then
 		PublishApplicationNotice("info", "UI_SPELL_UNKNOWN", { spell = spellName })
@@ -59,8 +60,7 @@ function ParseEntry(line, resolveClientUnits)
 	return conds .. "~" .. id
 end
 
--- split "[a] One|[b] Two|Three" into trimmed pieces
--- (entries may be separated by '|' and/or newlines — one entry per line works too)
+-- Splits on '|' and newlines, so one entry per line also works.
 function SplitEntries(text)
 	local out = {}
 	for piece in tostring(text):gmatch("[^|\r\n]+") do
@@ -77,10 +77,7 @@ function CountRotationEntries(text)
 	return count
 end
 
-------------------------------------------------------------------------------
--- assemble the wire payload from the criteria text (no press-time work left)
--- returns: payloadBody (before the .pc set prefix), or nil + prints the error
-------------------------------------------------------------------------------
+-- Returns the payload body, or nil after reporting the error.
 function BuildPayload(text, resolveClientUnits)
 	local pieces = SplitEntries(text)
 	if #pieces == 0 then
@@ -89,7 +86,6 @@ function BuildPayload(text, resolveClientUnits)
 	end
 	local segments, entries = {}, {}
 	for _, piece in ipairs(pieces) do
-		-- leading policy directive "$npo=skip" / "$npo=stop": compacted verbatim
 		local dkey, dval = piece:match("^%$(%a[%w_]*)%s*=%s*(%a+)%s*$")
 		if dkey then
 			segments[#segments + 1] = "$" .. dkey:lower() .. "=" .. dval:lower()
@@ -107,6 +103,5 @@ function BuildPayload(text, resolveClientUnits)
 	return table.concat(segments, "|")
 end
 
--- manual syncs (/pclist use and the Lists tab) are rate-limited to
--- at most ONE wire message per SYNC_COOLDOWN seconds — protection against list
--- churn. Login auto-sync is exempt (a relog is not a "change").
+-- Manual syncs are rate-limited to one message per SYNC_COOLDOWN; login
+-- auto-sync is exempt, since a relog is not a change.

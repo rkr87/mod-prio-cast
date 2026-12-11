@@ -2,6 +2,7 @@
 
 local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
+local UNKNOWN_SPELL_ICON = _G.PrioCastModules and _G.PrioCastModules.UnknownSpellIcon
 setfenv(1, ns)
 
 QUESTION_ICON = "INV_Misc_QuestionMark"
@@ -91,12 +92,10 @@ function ListDisplayIcon(data)
 			if tooltipSpell then break end
 		end
 		if tooltipSpell and tooltipSpell ~= "" then
-			if WoWSpellAPI.getSpellInfo then
-				local info = WoWSpellAPI.getSpellInfo(tooltipSpell)
-				if info and info.icon then return info.icon end
-			end
-			local id = ResolveSpell(tooltipSpell)
-			if id and WoWSpellAPI.getSpellInfo then local info = WoWSpellAPI.getSpellInfo(id); if info and info.icon then return info.icon end end
+			-- GetSpellInfo carries no icon on 3.3.5a, so the shared resolution (which
+			-- falls back to the texture lookup) is the only reliable answer here.
+			local iconPath = SpellDisplayIcon(tooltipSpell)
+			if iconPath and iconPath ~= UNKNOWN_SPELL_ICON then return iconPath end
 		end
 	end
 	return MacroIcon(icon)

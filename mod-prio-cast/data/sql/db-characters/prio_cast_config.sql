@@ -9,13 +9,18 @@ CREATE TABLE IF NOT EXISTS `prio_cast_config` (
   PRIMARY KEY (`player_guid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Validated, priority-ordered parsed entries. One row per spell; `condition_ast`
--- stores compiled condition groups/atoms and `targets` stores resolved target specs.
--- No wire payload is stored in this table. Trigger execution reads these rows only.
+-- Validated, priority-ordered parsed entries. One row per rotation entry;
+-- `condition_ast` stores compiled condition groups/atoms and `targets` stores
+-- resolved target specs. No wire payload is stored in this table. Trigger
+-- execution reads these rows only.
+-- An entry is either a spell or an item: `spell_id` holds the spell id for spell
+-- rows and 0 for item rows, which carry their id in `item_id`. Both are 0 only
+-- for a malformed row, which is rejected on load.
 CREATE TABLE IF NOT EXISTS `prio_cast_config_parsed` (
   `player_guid` BIGINT UNSIGNED NOT NULL,
   `priority` TINYINT UNSIGNED NOT NULL,
   `spell_id` INT UNSIGNED NOT NULL,
+  `item_id` INT UNSIGNED NOT NULL DEFAULT 0,
   `has_conditions` TINYINT UNSIGNED NOT NULL DEFAULT 0,
   `no_power_policy` TINYINT UNSIGNED NOT NULL DEFAULT 1,
   `condition_ast` MEDIUMTEXT NOT NULL,

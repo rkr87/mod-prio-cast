@@ -255,6 +255,16 @@ local function ValidConditionAtom(rawAtom)
 	if field == "stance" or field == "ready" or field == "usable" or field == "item" then
 		return not args and afterArgs:match("^:%s*[^:]+$") ~= nil
 	end
+	-- isequipped takes a bare item reference and no count comparison: a player
+	-- either wears the item or does not. Item names may contain spaces.
+	if field == "isequipped" then
+		if args then return false end
+		local reference = afterArgs:match("^:%s*(.+)$")
+		if not reference then return false end
+		reference = TrimText(reference)
+		if reference == "" then return false end
+		return reference:find("[<>=!]") == nil
+	end
 	if field == "combat" or field == "stealth" or field == "pet" or field == "battleground" then
 		return not args and afterArgs == ""
 	end

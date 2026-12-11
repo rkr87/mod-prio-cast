@@ -50,10 +50,29 @@ function ShowSpellPicker(anchor, rowIndex)
 						end
 					end
 					b:ClearAllPoints(); b:SetPoint("TOPLEFT", 0, -(shown - 1) * 24)
-					local labelText = item.rank > 0 and PrioCastLocalise("UI_SPELL_NAME_WITH_RANK", { spell = item.name, rank = item.rank }) or item.name
+					-- rank is absent on some catalogue rows, so compare numerically
+					-- rather than assuming it is set.
+					local rank = tonumber(item.rank) or 0
+					local labelText = item.label
+						or (rank > 0 and PrioCastLocalise("UI_SPELL_NAME_WITH_RANK", { spell = item.name, rank = rank }) or item.name)
+					if item.unlearnt and not item.label then
+						-- Say plainly that the row can be added but will not run yet.
+						local level = tonumber(item.level)
+						labelText = level and PrioCastLocalise("UI_PICKER_UNLEARNT_WITH_LEVEL", { spell = item.name, level = level })
+							or PrioCastLocalise("UI_PICKER_UNLEARNT", { spell = item.name })
+					end
 					if b.icon then b.icon:SetTexture(item.icon or SpellDisplayIcon(item.name)) end
-					if b.label then b:SetText(""); b.label:SetText(labelText) else b:SetText(labelText) end
-					b:SetScript("OnClick", CreateSelectSpellAction(self, item.name))
+					if b.label then
+						b:SetText(""); b.label:SetText(labelText)
+						-- Orange, not red: red means an invalid condition that blocks the
+					-- sync, while an unlearnt row is only skipped until it is trained.
+					local colour = item.unlearnt and THEME.warningOrange or THEME.text
+						if b.label.SetTextColor then b.label:SetTextColor(colour[1], colour[2], colour[3]) end
+					else b:SetText(labelText) end
+					b:SetScript("OnClick", CreateSelectSpellAction(self, item))
+					-- Items get their own tooltip; spells get theirs.
+					b:SetScript("OnEnter", CreatePickerEntryTooltipAction(item))
+					b:SetScript("OnLeave", HideGameTooltipAction)
 					b:Show()
 			end
 			for i = shown + 1, #self.buttons do self.buttons[i]:Hide() end

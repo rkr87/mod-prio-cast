@@ -57,6 +57,7 @@ CONDITION_CATALOGUE = {
 	{ field="isboss", choice="isboss(@target)", debug="isboss(@target)" },
 	{ field="battleground", choice="battleground", debug="battleground" },
 	{ field="item", choice="item:", debug="item:#5512>=1" },
+	{ field="isequipped", choice="isequipped:", debug="isequipped:#6948" },
 }
 
 CONDITION_CHOICES, DEBUG_CONDITION_CHOICES, KNOWN_CONDITION_FIELDS, CONDITION_DEBUG_SAMPLES = {}, {}, {}, {}

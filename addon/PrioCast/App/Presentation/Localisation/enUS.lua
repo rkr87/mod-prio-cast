@@ -134,6 +134,7 @@ L = {
 	UI_INVALID_CONDITION_ROW_TOOLTIP = "This row has invalid conditions and will not be sent to the server.",
 	UI_INVALID_LIST_NAME_CHAT_HINT = "Use 1–24 letters or underscores for the list name.",
 	UI_INVALID_LIST_ROWS_OMITTED = "List {name}: not syncing {rows} row(s) with invalid conditions. Review the red-highlighted checks.",
+	UI_ITEM_NOT_CARRIED_RETAINED = "You are not carrying this item. The row stays in your rotation and is synced, but is skipped until you have one again.",
 	UI_KEEP_EXISTING_LIST_AND_RETURN_TO_SAVE = "Keep the existing list and return to the save prompt.",
 	UI_LAST_SYNCED_LIST = "Last synced list: {name}.",
 	UI_LEARN_THIS_SPELL_BEFORE_ENABLING_ITS = "Learn this spell before enabling its rotation row.",
@@ -147,6 +148,7 @@ L = {
 	UI_LIST_LIMIT_EXCEEDED = "You can save at most {maximum} lists. Delete a list with {command}.",
 	UI_LIST_LIMIT_REACHED = "List limit reached.",
 	UI_LIST_MACRO_SETTINGS = "List macro settings",
+	UI_LIST_MISSING_ITEMS_TOOLTIP = "This list uses items you are not carrying. Those rows stay in the rotation and sync, but are skipped until you have the item again.",
 	UI_LIST_NEEDS_SYNC_MARKER = "(Needs sync)",
 	UI_LIST_NEEDS_SYNC_TOOLTIP = "This rotation contains an older rank of a spell you have learned. Sync this list to update the server.",
 	UI_LIST_NOT_FOUND = "No saved list named {name} exists.",
@@ -161,6 +163,7 @@ L = {
 	UI_LIST_SYNC_ICON_TOOLTIP = "This icon is used only by the list-sync trigger, not the main rotation trigger.",
 	UI_LIST_SYNC_MACRO_CREATE_FAILED = "Could not create the list-sync macro: {reason}.",
 	UI_LIST_SYNC_MACRO_ICON = "Sync macro icon",
+	UI_LIST_UNLEARNT_SPELLS_TOOLTIP = "This list uses spells you have not learnt. They do not block a sync, but those rows are skipped until you train them.",
 	UI_LOAD_THIS_SAVED_LIST_INTO_THE = "Load this saved list into the Rotation editor.",
 	UI_LOCAL_DEBUG_STATUS = "Local diagnostics are {status}.",
 	UI_LOCAL_ROTATION_LIMIT = "The local editor allows at most {limit} rows.",
@@ -203,6 +206,10 @@ L = {
 	UI_OVERWRITE = "Overwrite",
 	UI_PASTE_AND_VALIDATE_ROTATION_TEXT_BEFORE = "Paste and validate rotation text before replacing the editor.",
 	UI_PASTE_EXPORTED_ROTATION = "Paste exported rotation text below. The current rotation changes only after every entry and condition is valid.",
+	UI_PICKER_BAG_ITEM = "{name} (in bags)",
+	UI_PICKER_EQUIPPED_ITEM = "{name} (equipped)",
+	UI_PICKER_UNLEARNT = "{spell} (not learnt)",
+	UI_PICKER_UNLEARNT_WITH_LEVEL = "{spell} (not learnt - level {level})",
 	UI_PREFIX_SUFFIX_CHARACTERS = "Prefix and suffix use {used} of {maximum} characters.",
 	UI_PRIOCAST_SERVER_CONFIRMED_THE_ROTATION_WAS = "server confirmed the rotation was saved",
 	UI_PRIORITY_ORDER = "Priority order",
@@ -355,6 +362,7 @@ The available checks cover combat and target state, health, power, range, facing
 	CONDITION_HOSTILE_UNITS = "enemies",
 	CONDITION_INVALID = "Invalid condition: {reason}.",
 	CONDITION_IN_FRONT_OF_PLAYER = "in front of you",
+	CONDITION_ISEQUIPPED = "{item} is equipped",
 	CONDITION_ITEM_COUNT = "{comparison} {count} of item {item} in your bag",
 	CONDITION_ITEM_COUNT_MATCHES_COMPARISON = "the item count matches the comparison",
 	CONDITION_ITEM_PRESENT = "at least 1 item {item} in your bag",
@@ -457,6 +465,7 @@ The available checks cover combat and target state, health, power, range, facing
 		{ field="usable", syntax="usable:SPELL", help="True if candidate SPELL (name or #ID) is castable on its resolved target." },
 		{ field="candispel", syntax="candispel(@unit?=@target):SPELL_NAME/#SPELL_ID", help="True if SPELL_NAME can dispel an aura on @unit." },
 		{ field="item", syntax="item:ITEM_ID [OP COUNT]", help="ITEM_ID is numeric (# optional); compares inventory COUNT or checks for at least 1." },
+		{ field="isequipped", syntax="isequipped:ITEM_ID", help="True only while ITEM_ID is equipped; ITEM_ID may be an item name or #ID. Carried bag items do not count." },
 	}},
 	},
 	CONDITION_SIMPLE_CHECK = "{condition}.",
@@ -510,7 +519,7 @@ A row-level skip or !skip marker overrides the rotation policy. Other failures, 
 	},
 	GUIDE_TOPICS = {
  {"Basics", [[BUILD AND USE A ROTATION
-On Rotation, add a row, choose a spell from the picker, then optionally enter a condition and choose a target override. The addon assembles the rotation; you do not need to write rotation strings. Rows are evaluated from top to bottom, and one trigger press activates at most one eligible spell.
+On Rotation, add a row, choose a spell from the picker, then optionally enter a condition and choose a target override. The picker also lists any equipped item with a use effect (trinkets, jewelcrafting necklaces, signet rings, off-hand frills) and usable items in your bags. Passive gear and plain reagents are not listed. An item row is kept in the rotation even when you have none left; it is simply skipped until you have one again. The addon assembles the rotation; you do not need to write rotation strings. Rows are evaluated from top to bottom, and one trigger press activates at most one eligible spell.
 
 CREATE A SAVED ROTATION
 1. Add spells in priority order. Use the square to enable or disable a row, and drag its handle to reorder it.
@@ -554,7 +563,7 @@ For spells that do not trigger the global cooldown and are supported by Blizzard
 CREATE A SERVER SYNC MACRO
 In Edit Macro, choose a list-sync icon, then press Create Sync Macro. The addon creates or updates the list-sync macro for that saved list. Put it on an action bar and use it to sync that list when needed. The sync macro has its own icon and does not replace the rotation trigger.]]},
  {"Help", [[TROUBLESHOOTING
-If a spell is unknown, type its name or ID in the picker; unlearned spells remain saved locally and are not uploaded. Choose a learned spell when you want that row sent to the server. If an eligible row does not activate, check its condition, target, range, cooldown, resource requirements, and whether the server has disabled any of its rules. The GM-only Debug tab's Test condition control sends one condition to the server for a live check against its current state; it does not test a full rotation or upload the rotation. The addon checks server-disabled conditions and target overrides on login; orange outlines mark affected enabled rows and lists, and their tooltips explain which rule the server ignores. The Log tab shows local addon diagnostics and optional server logs; server logging can affect performance, so enable it only briefly. Copy opens a selectable transcript.
+If a spell is unknown, type its name or ID in the picker; unlearned spells remain saved locally and are not uploaded. Choose a learned spell when you want that row sent to the server. If an eligible row does not activate, check its condition, target, range, cooldown, resource requirements, and whether the server has disabled any of its rules. The GM-only Debug tab's Test condition control sends one condition to the server for a live check against its current state; it does not test a full rotation or upload the rotation. The addon checks server-disabled conditions and target overrides on login; orange outlines mark affected enabled rows and lists, and their tooltips explain which rule the server ignores. A red outline marks a spell this character has not learnt: that row is kept but cannot run. A red outline on a spell row and an orange outline on an item row mean different things and both are explained by the row tooltip. The Log tab shows local addon diagnostics and optional server logs; server logging can affect performance, so enable it only briefly. Copy opens a selectable transcript.
 
 POWER AND ORDER
 The first eligible row is attempted. skip continues after a low-power result; !skip stops and waits at that row. Other condition or cast failures continue evaluation.]]}

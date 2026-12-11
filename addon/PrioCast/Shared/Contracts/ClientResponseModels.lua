@@ -20,9 +20,10 @@ function ClientResponseModels.spellbookTab(name, texture, offset, count)
 	}
 end
 
-function ClientResponseModels.spellInfo(name, rank, icon, spellId)
+-- 3.3.5a GetSpellInfo returns no spell id and no spell family, so the contract
+-- carries only what the client actually sends.
+function ClientResponseModels.spellInfo(name, rank, icon)
 	return {
-		id = numberOr(spellId),
 		name = type(name) == "string" and name or nil,
 		rank = rank,
 		icon = icon,
@@ -31,6 +32,14 @@ end
 
 function ClientResponseModels.spellLink(link, spellId)
 	return { link = type(link) == "string" and link or nil, id = numberOr(spellId) }
+end
+
+function ClientResponseModels.itemInfo(name, icon, itemId)
+	return {
+		id = numberOr(itemId),
+		name = type(name) == "string" and name or nil,
+		icon = icon,
+	}
 end
 
 function ClientResponseModels.macroInfo(name, icon, body, isLocal)

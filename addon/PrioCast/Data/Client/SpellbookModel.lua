@@ -8,6 +8,8 @@ local Spellbook = {}
 -- abilities via GetSpellInfo(name). A separate versioned catalogue owns class,
 -- acquisition source, minimum acquisition level, and icon fallback metadata.
 local UNKNOWN_SPELL_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+-- Published so tooltip and macro code can tell a real icon from the placeholder.
+_G.PrioCastModules.UnknownSpellIcon = UNKNOWN_SPELL_ICON
 local CLASS_SPELL_CATALOGUE = _G.PrioCastModules.ClassSpellCatalogue or {}
 local CLASS_SPELLS_BY_NAME, CLASS_SPELLS_BY_ID = {}, {}
 
@@ -89,6 +91,7 @@ function Spellbook.new(api)
 				failed = failed + 1
 			else
 				local offset, numSlots = tabInfo.offset, tabInfo.count
+				local tabName = type(tabInfo.name) == "string" and tabInfo.name or ""
 				for slotIndex = 1, numSlots do
 					local slot = offset + slotIndex
 					local linkOk, linkInfo = pcall(self.api.getSpellLink, slot, "spell")
@@ -101,8 +104,10 @@ function Spellbook.new(api)
 						local name, rankText, icon
 						if self.api.getSpellInfo then
 							local infoOk, info = pcall(self.api.getSpellInfo, id)
-							if infoOk and type(info) == "table" then name, rankText, icon = info.name, info.rank, info.icon end
-					end
+							if infoOk and type(info) == "table" then
+								name, rankText, icon = info.name, info.rank, info.icon
+							end
+						end
 						if (type(name) ~= "string" or name == "") and type(link) == "string" then
 							name = link:match("|h%[(.-)%]|h")
 						end
@@ -112,7 +117,9 @@ function Spellbook.new(api)
 							local key = name:lower()
 							local previous = self.highestRank[key]
 							if not previous or rank > previous.rank or (rank == previous.rank and id > previous.id) then
-								self.highestRank[key] = { id = id, rank = rank, name = name, icon = icon }
+								-- The slot is the index IsPassiveSpell needs; it cannot take
+								-- a spell id on 3.3.5a.
+								self.highestRank[key] = { id = id, rank = rank, name = name, icon = icon, tab = tabName, slot = slot }
 							end
 						else
 							failed = failed + 1
@@ -156,6 +163,32 @@ function Spellbook.new(api)
 		return self.catalogue
 	end
 
+	-- Learned spells plus the player's own class spells from the acquisition
+	-- catalogue, so a spell the character has not trained yet can still be added
+	-- to a rotation. Unlearnt entries are flagged and carry their level, which is
+	-- what the picker and the row tooltip report. Other classes never appear.
+	function service:GetOfferableCatalogue()
+		local combined, seen = {}, {}
+		for _, item in ipairs(self.catalogue) do
+			seen[item.name:lower()] = true
+			combined[#combined + 1] = item
+		end
+		local classToken = self.api.getClass and self.api.getClass()
+		for _, item in ipairs(CLASS_SPELL_CATALOGUE) do
+			if (not classToken or item.class == classToken) and not seen[item.name:lower()] then
+				seen[item.name:lower()] = true
+				local copy = copySpellMetadata(item)
+				-- Catalogue rows carry no spellbook slot. They are spells this
+				-- character has not learnt, so the passive and profession checks have
+				-- nothing to read and they stay offerable.
+				copy.unlearnt = true
+				combined[#combined + 1] = copy
+			end
+		end
+		table.sort(combined, function(a, b) return tostring(a.name):lower() < tostring(b.name):lower() end)
+		return combined
+	end
+
 	function service:GetClassSpellMetadata(spellNameOrId, classToken)
 		local byId = tonumber(tostring(spellNameOrId or ""):match("^#?(%d+)$"))
 		local item = byId and CLASS_SPELLS_BY_ID[byId] or nil
@@ -189,6 +222,16 @@ function Spellbook.new(api)
 	function service:GetDisplayData(spellText, savedIds)
 		spellText = trim(spellText)
 		if spellText == "" then return nil, nil, nil, nil, nil end
+		-- Item rows ("item:<id>") display the item, not a spell.
+		local itemId = spellText:match("^item:(%d+)$")
+		if itemId then
+			local name, icon
+			if self.api.getItemInfo then
+				local ok, info = pcall(self.api.getItemInfo, tonumber(itemId))
+				if ok and type(info) == "table" then name, icon = info.name, info.icon end
+			end
+			return tonumber(itemId), name, nil, icon, nil
+		end
 		local spellId = self:Resolve(spellText, savedIds)
 		local spellName, rank, icon
 		local function readInfo(arg)
@@ -210,6 +253,14 @@ function Spellbook.new(api)
 			icon = icon or catalogue.icon
 			spellId = spellId or catalogue.id
 		end
+		-- GetSpellInfo resolves name and rank from the DBC even for a spell this
+		-- character has not learnt, but it never returns the icon for one. The
+		-- texture lookup answers by id or name and does, which is the only way an
+		-- unlearnt tooltip gets the icon a learnt one shows.
+		if not icon and self.api.getSpellTexture then
+			local ok, texture = pcall(self.api.getSpellTexture, spellId or spellText)
+			if ok and texture then icon = texture end
+		end
 		local classToken = self.api.getClass and self.api.getClass()
 		local classSpell, isClassSpell = findClassSpell(spellText, classToken)
 		local requestedId = tonumber(spellText:match("^#?(%d+)$"))
@@ -224,8 +275,14 @@ function Spellbook.new(api)
 				-- client fork returns another class's DBC icon for the same name.
 				icon = nil
 			else
+				-- Ids and catalogue metadata only. The name always comes from the
+				-- client so it reads in the player's own language; the catalogue's
+				-- name is a last resort for a client that answers nothing.
 				spellId = spellId or classSpell.id
-				spellName = spellName or classSpell.name or spellText
+				if not spellName or spellName == "" then
+					readInfo(classSpell.id or spellText)
+					spellName = spellName or classSpell.name or spellText
+				end
 				rank = rank or (classSpell.rank and ("Rank " .. tostring(classSpell.rank)) or nil)
 				icon = icon or classSpell.icon
 			end
