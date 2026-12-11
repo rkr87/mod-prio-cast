@@ -25,8 +25,8 @@ namespace PrioCast::Server
     // Exact-match wire version. Bump on any incompatible change; protocol 2 adds
     // the "~i<itemId>" row marker, which a protocol 1 server reads as a spell.
     inline constexpr uint32_t PRIOCAST_PROTOCOL_VERSION = 2;
-    inline constexpr char PRIOCAST_MODULE_VERSION[] = "2.0.0";
-    inline constexpr char MAX_ADDON_VERSION[] = "2.0.0";
+    inline constexpr char PRIOCAST_MODULE_VERSION[] = "2.0.1";
+    inline constexpr char MAX_ADDON_VERSION[] = "2.0.1";
     inline constexpr uint32_t MAX_ENTRIES_HARD = 32;
     inline constexpr uint8_t DEBUG_LEVEL_OFF = 0;
     inline constexpr uint8_t DEBUG_LEVEL_CASTS = 1;
