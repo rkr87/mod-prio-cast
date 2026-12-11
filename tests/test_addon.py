@@ -1149,6 +1149,10 @@ check("a newer addon release is advertised in the log and window footer without 
       and f"Update available: {_NEWER_ADDON_VERSION}" in client_version_status.GetText(client_version_status)
       and f"|cff29c75cUpdate available: {_NEWER_ADDON_VERSION}|r" in client_version_status.GetText(client_version_status)
       and client_version_status["_justify"] == "RIGHT")
+__strayVisible = lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r protocol-mismatch: client=missing; server=' + LIVE_PROTOCOL + '; latest-addon-version=1.0.6; expected the .pc p' + LIVE_PROTOCOL + ' envelope; raw=\\"init\\"")')
+server_status = private_namespace["GetServerStatusViewModel"]()
+check("an envelope-less .pc command reply stays visible and does not flag a desync",
+      __strayVisible == False and server_status["protocolCompatible"] == True)
 lua.eval('InvokeFilter("CHAT_MSG_SYSTEM", "|cffffd100[PrioCast]|r protocol-mismatch: client=' + LIVE_PROTOCOL + '; server=' + _NEXT_PROTOCOL + '; latest-addon-version=1.0.0; install an addon release that uses protocol ' + _NEXT_PROTOCOL + '")')
 server_status = private_namespace["GetServerStatusViewModel"]()
 check("server protocol mismatch is surfaced and the server-recommended addon release is captured",
@@ -4257,9 +4261,10 @@ icon_ns = setmetatable({
     end },
 }, { __index = _G })
 """)
-icon_chunk = (addon_root / "Data/Client/TriggerItemIcon.lua").read_text(encoding="utf-8")
+icon_lua.execute('subscribedEvents = {}; function SubscribePrioCastEvent(name, fn) subscribedEvents[name] = fn end; L = { UI_TRIGGER_ITEM_USE_HINT = "Activate your saved rotation with the PrioCast rotation macro." }')
+icon_chunk = (addon_root / "App/Presentation/Controllers/TriggerItemIcon.lua").read_text(encoding="utf-8")
 icon_lua.execute("return function(...)\n" + icon_chunk + "\nend")("PrioCast", icon_lua.globals().icon_ns)
-icon_lua.execute('icon_ns.SetTriggerItemId(60010); ContainerFrame_Update = function() end; icon_ns.RefreshTriggerItemIcons()')
+icon_lua.execute('subscribedEvents["server/details-configuration-received"]({ triggerItemId = 60010, triggerItemName = "PrioCast Rotation" }); ContainerFrame_Update = function() end; icon_ns.RefreshTriggerItemIcons()')
 check("trigger bag hook retries when the default bag API loads late",
       icon_lua.eval('hooks.ContainerFrame_Update ~= nil and ContainerFrame1Item1.iconTexture.value == "Interface\\\\Icons\\\\INV_Misc_Book_08"'))
 check("tooltip-driven trigger macros and item actions show the book icon",
@@ -4279,6 +4284,11 @@ check("existing library action buttons and item links are refreshed",
 icon_lua.execute('tooltip.callback(tooltip)')
 check("trigger tooltip directs players to the PrioCast rotation macro",
       icon_lua.eval('TooltipTextLeft2.value == "Use: Activate your saved rotation with the PrioCast rotation macro."'))
+check("trigger icon rendering lives in Presentation, not Data",
+      not (addon_root / "Data/Client/TriggerItemIcon.lua").exists()
+      and (addon_root / "App/Presentation/Controllers/TriggerItemIcon.lua").is_file()
+      and "TriggerItemIcon.lua" in (addon_root / "App/Presentation/Controllers/Load.xml").read_text(encoding="utf-8")
+      and "TriggerItemIcon.lua" not in (addon_root / "Data/Client/Load.xml").read_text(encoding="utf-8"))
 
 if FAILURES:
     print("ADDON WIRE TEST FAILED:", len(FAILURES))
