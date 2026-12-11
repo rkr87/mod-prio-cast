@@ -4261,7 +4261,7 @@ icon_ns = setmetatable({
     end },
 }, { __index = _G })
 """)
-icon_lua.execute('subscribedEvents = {}; function SubscribePrioCastEvent(name, fn) subscribedEvents[name] = fn end; L = { UI_TRIGGER_ITEM_USE_HINT = "Activate your saved rotation with the PrioCast rotation macro." }')
+icon_lua.execute('subscribedEvents = {}; function SubscribePrioCastEvent(name, fn) subscribedEvents[name] = fn end; ADDON_NAME = "PrioCast"; L = { UI_TRIGGER_ITEM_USE_HINT = "Activate your saved rotation with the {addon} rotation macro." }; function PrioCastLocalise(key, params) return (L[key]:gsub("{([%a_][%w_]*)}", function(name) local value = params and params[name]; return value == nil and ("{" .. name .. "}") or tostring(value) end)) end')
 icon_chunk = (addon_root / "App/Presentation/Controllers/TriggerItemIcon.lua").read_text(encoding="utf-8")
 icon_lua.execute("return function(...)\n" + icon_chunk + "\nend")("PrioCast", icon_lua.globals().icon_ns)
 icon_lua.execute('subscribedEvents["server/details-configuration-received"]({ triggerItemId = 60010, triggerItemName = "PrioCast Rotation" }); ContainerFrame_Update = function() end; icon_ns.RefreshTriggerItemIcons()')
