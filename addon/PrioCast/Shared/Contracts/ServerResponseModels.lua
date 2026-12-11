@@ -29,6 +29,7 @@ SERVER_RESPONSE_MODELS = {
 	conditionResult = "^Condition%(.+%):%s*.*$",
 	protocolMismatch = {
 		pattern = "^protocol%-mismatch:%s*(.*)$",
+		client = "client=(%w+)",
 		serverVersion = "server=(%d+)",
 		moduleVersion = "module%-version:?[= ]+([%w%._%-]+)",
 		maxAddonVersion = "latest%-addon%-version:?[= ]+([%w%._%-]+)",
