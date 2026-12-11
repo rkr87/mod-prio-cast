@@ -1556,6 +1556,17 @@ int main()
         !g_msgs.empty() && g_msgs[0].find("protocol-mismatch: client=" + std::to_string(PRIOCAST_PROTOCOL_VERSION + 1) + "; server=" + std::to_string(PRIOCAST_PROTOCOL_VERSION)) != std::string::npos
         && GetStoredPayload(player.GetGUID().GetCounter()) == payloadBeforeWrongProtocol);
     g_msgs.clear();
+    cmd.HandlePrioCastCommand(&h, "init");
+    check("bare commands get the expected envelope and an echo of what arrived",
+        !g_msgs.empty() && g_msgs[0].find("protocol-mismatch: client=missing") != std::string::npos
+        && g_msgs[0].find("expected the .pc p" + std::to_string(PRIOCAST_PROTOCOL_VERSION) + " envelope") != std::string::npos
+        && g_msgs[0].find("raw=\"init\"") != std::string::npos
+        && g_msgs[0].find("install an addon release") == std::string::npos);
+    g_msgs.clear();
+    cmd.HandlePrioCastCommand(&h, "se\"t;x y");
+    check("the raw echo sanitises quotes and separators",
+        !g_msgs.empty() && g_msgs[0].find("raw=\"se.t.x y\"") != std::string::npos);
+    g_msgs.clear();
     SendTaggedPCCommand(cmd, &h, "clear");
     check(".pc clear confirms", g_msgs.back().find("cleared") != std::string::npos);
     simulateTrigger(player);
@@ -1969,13 +1980,14 @@ int main()
         && currentCompatibility.find(";maxEntries=") != std::string::npos
         && currentCompatibility.find("maxClientLogLevel") == std::string::npos
         && currentCompatibility.find(";triggerItem=") != std::string::npos
+        && currentCompatibility.find(";triggerCarrier=") != std::string::npos
         && currentCompatibility.find(";triggerItemAutoGrant=") != std::string::npos
         && currentCompatibility.find(";disabled=") != std::string::npos
         && currentCompatibility.find(";disabledTargets=") != std::string::npos);
     bool allSettingsChangeSignature = true;
     for (auto const& setting : std::vector<std::pair<std::string, std::string>>{
         { "PrioCast.Enabled", "0" }, { "PrioCast.MaxEntries", "7" },
-        { "PrioCast.TriggerItemId", "60123" },
+        { "PrioCast.TriggerItemId", "60123" }, { "PrioCast.TriggerCarrierSpellId", "47322" },
         { "PrioCast.TriggerItemAutoGrant", "0" },
         { "PrioCast.DisabledConditions", "cp" },
         { "PrioCast.DisabledTargets", "pet" } })
