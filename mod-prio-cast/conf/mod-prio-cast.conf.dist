@@ -15,8 +15,14 @@ PrioCast.Enabled = 1
 # Default: 60010
 PrioCast.TriggerItemId = 60010
 
-# Experimental PvP trinket carrier; the item-use hook intercepts its use.
-# Existing configs must be updated and the server restarted to change the carrier.
+# Carrier spell for the trigger item. The item-use hook intercepts this spell
+# before it runs, so it is never cast and needs no spellbook entry. Choose how
+# rotations may trigger under crowd control:
+#   42292 (PvP trinket) - usable while feared, stunned or confused: the rotation
+#     triggers under crowd control.
+#   47322 (old trigger spell) - blocked by the client under crowd control: the
+#     rotation only triggers while free to act.
+# Restart the server after changing this.
 # Default: 42292
 PrioCast.TriggerCarrierSpellId = 42292
 
@@ -31,7 +37,7 @@ PrioCast.TriggerItemAutoGrant = 1
 # Default: 32
 PrioCast.MaxEntries = 32
 
-# Highest server-log detail ordinary clients may request with `.pc debug ...`.
+# Highest server-log detail ordinary clients may request with `.pc p2 debug ...`.
 # Levels: off < casts < errors < rows < verbose. `errors` shows only eligible
 # rows rejected by the server; `rows` adds every row's decision/reason, and
 # `verbose` adds atom-by-atom checks. GMs and administrators may use any level.
