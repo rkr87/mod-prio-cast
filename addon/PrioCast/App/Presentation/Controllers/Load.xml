@@ -8,5 +8,6 @@
     <Script file="ModalController.lua" />
     <Script file="RotationReorderController.lua" />
     <Script file="ScrollController.lua" />
+    <Script file="TriggerItemIcon.lua" />
     <Script file="WindowGeometryController.lua" />
 </Ui>

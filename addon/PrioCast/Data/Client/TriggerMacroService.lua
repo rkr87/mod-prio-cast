@@ -32,7 +32,6 @@ function ConfigureTriggerItem(itemId, itemName, autoGrant)
 	if autoGrant ~= nil then TRIGGER_ITEM_AUTO_GRANT = (tonumber(autoGrant) == 1) end
 	TRIGGER_MACRO_COMMAND = "/use " .. itemName
 	TRIGGER_MACRO_TEXT = TRIGGER_MACRO_COMMAND
-	if SetTriggerItemId then SetTriggerItemId(id) end
 	return true
 end
 

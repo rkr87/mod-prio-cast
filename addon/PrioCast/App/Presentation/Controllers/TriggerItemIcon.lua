@@ -1,14 +1,11 @@
--- Renders the minimap icon on the trigger item in bags, bank and action bars.
---
--- The trigger item has no client-side ItemDisplayInfo, so the default UI draws a
--- placeholder. Post-hooks only: every texture is replaced after the frame's own
--- update, which keeps this taint-free.
+-- Renders the trigger item's icon in bags, banks and action bars and guides its tooltip.
+-- Post-hooks replace textures after each frame's own update, keeping this taint-free.
 local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
 local TRIGGER_ITEM_ICON = [[Interface\Icons\INV_Misc_Book_08]]
-local TRIGGER_ITEM_ID = nil
+local TRIGGER_ITEM_ID, TRIGGER_ITEM_NAME = nil, nil
 local hookedFrames, hookedActionButtons, hookedLab = {}, false, {}
 
 local function ItemIdFromLink(link)
@@ -195,13 +192,13 @@ local function FixTriggerTooltip(tt)
 		local line = _G[ttName .. "TextLeft" .. i]
 		local text = line and line:GetText()
 		if text and text:sub(1, #prefix) == prefix then
-			line:SetText(prefix .. " Activate your saved rotation with the PrioCast rotation macro.")
+			line:SetText(prefix .. " " .. L.UI_TRIGGER_ITEM_USE_HINT)
 			if tt.Show then tt:Show() end
 			return
 		end
 	end
 	if tt.AddLine then
-		tt:AddLine(prefix .. " Activate your saved rotation with the PrioCast rotation macro.")
+		tt:AddLine(prefix .. " " .. L.UI_TRIGGER_ITEM_USE_HINT)
 		if tt.Show then tt:Show() end
 	end
 end
@@ -216,11 +213,6 @@ local function HookTooltips()
 	for _, tt in ipairs(tooltips) do
 		if tt and tt.HookScript then tt:HookScript("OnTooltipSetItem", FixTriggerTooltip) end
 	end
-end
-
-function SetTriggerItemId(itemId)
-	TRIGGER_ITEM_ID = tonumber(itemId)
-	RefreshTriggerItemIcons()
 end
 
 function GetTriggerItemIcon() return TRIGGER_ITEM_ICON end
@@ -250,3 +242,11 @@ events:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
 events:RegisterEvent("UPDATE_MACROS")
 events:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
 events:SetScript("OnEvent", function() RefreshTriggerItemIcons() end)
+
+-- Configured identity arrives on the shared bus; data services never call Presentation.
+SubscribePrioCastEvent("server/details-configuration-received", function(details)
+	if not details or not details.triggerItemId then return end
+	TRIGGER_ITEM_ID = tonumber(details.triggerItemId)
+	TRIGGER_ITEM_NAME = details.triggerItemName
+	RefreshTriggerItemIcons()
+end)

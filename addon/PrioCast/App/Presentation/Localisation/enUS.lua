@@ -309,6 +309,7 @@ L = {
 	UI_TEXT_IS_SELECTED_PRESS_CTRL_C = "Text is selected. Press Ctrl+C to copy; use Select all if needed.",
 	UI_THERE_ARE_NO_ENABLED_KNOWN_SPELL = "There are no enabled, known spell rows to sync, so there is nothing to save. Unknown spell rows remain saved locally.",
 	UI_THIS_SPELL_REMAINS_SAVED_LOCALLY_BUT = "This spell remains saved locally but cannot be enabled or synced until learned.",
+	UI_TRIGGER_ITEM_USE_HINT = "Activate your saved rotation with the PrioCast rotation macro.",
 	UI_TRIGGER_SPELL_REQUIRED_FOR_SYNC = "Carry the trigger item before syncing. You can still build and save rotations locally.",
 	UI_TRIGGER_SPELL_UNAVAILABLE = "The server trigger item (ID {spell_id}) could not be configured. Check the server configuration. {reason}",
 	UI_UNKNOWN_VERSION = "unknown",
