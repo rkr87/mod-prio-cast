@@ -192,13 +192,13 @@ local function FixTriggerTooltip(tt)
 		local line = _G[ttName .. "TextLeft" .. i]
 		local text = line and line:GetText()
 		if text and text:sub(1, #prefix) == prefix then
-			line:SetText(prefix .. " " .. L.UI_TRIGGER_ITEM_USE_HINT)
+			line:SetText(prefix .. " " .. PrioCastLocalise("UI_TRIGGER_ITEM_USE_HINT", { addon = ADDON_NAME }))
 			if tt.Show then tt:Show() end
 			return
 		end
 	end
 	if tt.AddLine then
-		tt:AddLine(prefix .. " " .. L.UI_TRIGGER_ITEM_USE_HINT)
+		tt:AddLine(prefix .. " " .. PrioCastLocalise("UI_TRIGGER_ITEM_USE_HINT", { addon = ADDON_NAME }))
 		if tt.Show then tt:Show() end
 	end
 end
