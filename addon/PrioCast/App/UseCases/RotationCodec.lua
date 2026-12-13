@@ -4,10 +4,30 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
+local function SplitRotationRowPieces(text)
+	local pieces, start, inQuotes, i, n = {}, 1, false, 1, #text
+	while i <= n do
+		local c = text:sub(i, i)
+		if c == '"' then
+			inQuotes = not inQuotes
+			i = i + 1
+		elseif not inQuotes and (c == "|" or c == "\r" or c == "\n") then
+			if i > start then pieces[#pieces + 1] = text:sub(start, i - 1) end
+			i = i + 1
+			start = i
+		else
+			i = i + 1
+		end
+	end
+	if n >= start then pieces[#pieces + 1] = text:sub(start) end
+	return pieces
+end
+
 ParseRotationText = function(text)
 	local rows = {}
 	local mode = "skip"
-	for rawPiece in tostring(text or ""):gmatch("[^|\r\n]+") do
+	local cleanText = StripWowLinks(tostring(text or ""))
+	for _, rawPiece in ipairs(SplitRotationRowPieces(cleanText)) do
 		local piece = TrimText(rawPiece)
 		local dk, dv = piece:match("^%$(%a[%w_]*)%s*=%s*(%a+)$")
 		if dk and dk:lower() == "npo" and (dv:lower() == "skip" or dv:lower() == "stop") then
