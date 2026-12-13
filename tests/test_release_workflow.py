@@ -103,4 +103,18 @@ for needed in ("/tests/run-tests.sh", "/tests/test.cpp", "/tests/test_addon.py",
 require("/tests/" not in ignore.splitlines(), "tests must be ignored per-file, not as a whole directory")
 require("/tools/" not in ignore.splitlines(), "tools must be ignored per-file, not as a whole directory")
 
+# Release notes list what changed: the staging release PR body indexes the
+# individual PRs merged into staging, and each number and title ships as a line.
+require("release-details.md" in release, "the intent step must stage per-PR release details")
+require('r"(?<![\\w/])#(\\d+)"' in release, "release details must resolve PR references from the release PR body")
+require('f"repos/{repo}/pulls/{ref}"' in release, "referenced PRs must be fetched for their titles")
+require("Referenced PR #{ref} is not merged" in release, "release notes must refuse unmerged referenced PRs")
+require("### Changes" in release, "release notes must present the change list under a Changes heading")
+require("- #{ref} {item['title']}" in release, "each referenced PR ships as its number and title")
+require('item.get("body")' not in release, "release notes must list PR numbers and titles, not bodies")
+require('--notes-file release-notes.md' in release, "the release must publish the composed notes file")
+require('elif [ -n "$PR_TITLE" ]' in release, "releases without PR details still name the staging PR")
+require("Released from staging PR #%s" in release and "Assets are separate installable archives" in release,
+        "release notes must keep provenance and asset guidance")
+
 print("RELEASE WORKFLOW TESTS PASSED")
