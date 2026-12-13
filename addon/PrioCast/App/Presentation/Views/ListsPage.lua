@@ -26,12 +26,13 @@ function BuildListsPage(listPage)
 			duplicateNameBox:SetScript("OnEscapePressed", CloseModalOnEscapeAction)
 			local save = UI.CreateButton(duplicatePanel, "PrioCastDuplicateListSave")
 			save:SetSize(112, 26); save:SetPoint("BOTTOMLEFT", 18, 14); save:SetText(L.UI_DUPLICATE)
-			save:SetScript("OnClick", CreateDuplicateListAction(sourceName, duplicateNameBox, duplicatePanel))
+			duplicatePanel.saveButton = save
 			local cancel = UI.CreateButton(duplicatePanel, "PrioCastDuplicateListCancel")
 			cancel:SetSize(88, 26); cancel:SetPoint("LEFT", save, "RIGHT", 10, 0); cancel:SetText(L.UI_CANCEL); cancel:SetScript("OnClick", HideFrameAction(duplicatePanel))
 			local close = UI.CreateFlatCloseButton(duplicatePanel, "PrioCastDuplicateListClose"); close:SetScript("OnClick", HideFrameAction(duplicatePanel))
 		end
 		duplicatePanel.sourceName = sourceName
+		duplicatePanel.saveButton:SetScript("OnClick", CreateDuplicateListAction(sourceName, duplicateNameBox, duplicatePanel))
 		duplicateNameBox:SetText(sourceName .. "_copy")
 		duplicatePanel:ClearAllPoints(); duplicatePanel:SetPoint("CENTER", cfgFrame, "CENTER", 0, 0); duplicatePanel:Show(); duplicateNameBox:SetFocus()
 	end
