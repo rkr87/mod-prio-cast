@@ -4299,6 +4299,129 @@ check("trigger icon rendering lives in Presentation, not Data",
       and "TriggerItemIcon.lua" in (addon_root / "App/Presentation/Controllers/Load.xml").read_text(encoding="utf-8")
       and "TriggerItemIcon.lua" not in (addon_root / "Data/Client/Load.xml").read_text(encoding="utf-8"))
 
+
+# --- Regression: rotation transfer codec handles long/complex condition text ---
+ns_codec = private_namespace
+split_groups = ns_codec["SplitConditionGroups"]
+serialise_rows = ns_codec["SerialiseRotationRows"]
+parse_rotation = ns_codec["ParseRotationText"]
+
+def codec_groups(expr):
+    result = split_groups(expr)
+    values = list(result) if isinstance(result, tuple) else [result]
+    groups = values[0]
+    ok = values[1] if len(values) > 1 else None
+    reason = values[2] if len(values) > 2 else None
+    try:
+        texts = [groups[i] for i in range(1, len(groups) + 1)]
+    except Exception:
+        texts = []
+    return texts, ok, reason
+
+groups, ok, reason = codec_groups("(hp(@target)<30 OR power(@target)>5) AND combat")
+check("codec distributes AND over OR into wire bracket groups",
+      ok is True and sorted(groups) == sorted(["hp(@target)<30,combat", "power(@target)>5,combat"]))
+
+groups, ok, reason = codec_groups(" OR ".join("aura(\"A%d\")>=1" % i for i in range(1, 81)))
+check("codec accepts long OR lists within the server wire cap",
+      ok is True and len(groups) == 80)
+
+groups, ok, reason = codec_groups(" OR ".join("aura(\"A%d\")>=1" % i for i in range(1, 257)))
+check("codec accepts an OR list at the 256-group wire cap",
+      ok is True and len(groups) == 256)
+
+groups, ok, reason = codec_groups(" OR ".join("aura(\"A%d\")>=1" % i for i in range(1, 258)))
+check("codec rejects an OR list beyond the wire cap with a clear reason",
+      ok is False and reason == "expression-too-complex")
+
+pairs = " AND ".join("(%s OR %s)" % (chr(97 + i), chr(97 + i + 14)) for i in range(7))
+groups, ok, reason = codec_groups(pairs)
+check("codec expands seven ANDed OR pairs within the wire cap",
+      ok is True and len(groups) == 128)
+
+pairs = " AND ".join("(%s OR %s)" % (chr(97 + i), chr(97 + i + 14)) for i in range(9))
+groups, ok, reason = codec_groups(pairs)
+check("codec rejects ANDed OR pairs that exceed the wire cap",
+      ok is False and reason == "expression-too-complex")
+
+groups, ok, reason = codec_groups("!(combat OR pvp)")
+check("codec negates OR groups via De Morgan",
+      ok is True and groups == ["!combat,!pvp"])
+
+groups, ok, reason = codec_groups("not (a AND b)")
+check("codec negates AND groups via De Morgan",
+      ok is True and groups == ["!a", "!b"])
+
+groups, ok, reason = codec_groups("!(a) AND b")
+check("codec keeps negated parentheses alongside AND atoms",
+      ok is True and groups == ["!a,b"])
+
+groups, ok, reason = codec_groups("!(@target) OR combat")
+check("codec refuses negated unit specs like the server", ok is False)
+
+groups, ok, reason = codec_groups('aura("|cff71d5ff|Hspell:25304|h[Frostbolt]|h|r")>=1 OR combat')
+check("codec normalises pasted spell links in condition names",
+      ok is True and sorted(groups) == sorted(['aura("Frostbolt")>=1', "combat"]))
+
+groups, ok, reason = codec_groups('aura("Sword, Big")>=1 OR combat')
+check("codec keeps commas inside quoted condition names",
+      ok is True and sorted(groups) == sorted(['aura("Sword, Big")>=1', "combat"]))
+
+groups, ok, reason = codec_groups('@unit("Bob") OR combat')
+check("codec accepts unit-spec atoms with parentheses",
+      ok is True and sorted(groups) == sorted(['@unit("Bob")', "combat"]))
+
+row_a = lua.table(spell="Frostbolt", conditions='aura("a|b")>=1 OR combat', target="focus", enabled=True)
+row_set = lua.table(); row_set[1] = row_a
+text = serialise_rows(row_set, "default", False)
+back_rows, back_mode = parse_rotation(text)
+check("codec round-trips rows whose conditions contain pipes",
+      len(back_rows) == 1 and back_rows[1]["spell"] == "Frostbolt")
+
+row_b = lua.table(spell='|cff71d5ff|Hspell:25304|h[Frostbolt]|h|r', conditions="combat", target="", enabled=True)
+row_set = lua.table(); row_set[1] = row_b
+text = serialise_rows(row_set, "default", False)
+back_rows, back_mode = parse_rotation(text)
+check("codec round-trips rows whose spell text is a pasted link",
+      len(back_rows) == 1 and back_rows[1]["spell"] == "Frostbolt")
+
+row_c = lua.table(spell="Fireball", conditions=" OR ".join("aura(\"A%d\")>=1" % i for i in range(1, 81)), target="", enabled=True)
+row_set = lua.table(); row_set[1] = row_c
+text = serialise_rows(row_set, "default", False)
+back_rows, back_mode = parse_rotation(text)
+check("codec round-trips long OR-list condition text",
+      len(back_rows) == 1 and back_rows[1]["spell"] == "Fireball")
+
+_rotation_page_src = Path(ROOT, "addon/PrioCast/App/Presentation/Views/RotationPage.lua").read_text(encoding="utf-8")
+check("row condition editor does not silently truncate long text",
+      "cond:SetMaxLetters(300)" not in _rotation_page_src and "cond:SetMaxLetters(1000000)" in _rotation_page_src)
+check("import/export box does not silently truncate long rotation text",
+      "listTransferBox:SetMaxLetters(6000)" not in _rotation_page_src and "listTransferBox:SetMaxLetters(1000000)" in _rotation_page_src)
+
+# --- Regression: duplicating a list copies the chosen list, not the first one ---
+lua.execute('PrioCastCharacterDB.lists["Raid_Two"] = { rotation = "Mortal Strike", rows = { { spell = "Heroic Strike", conditions = "combat", target = "", enabled = true } }, icon = "ICON_TWO", syncIcon = "SYNC_TWO", prefix = "/say two", suffix = "/say two end", syncPrefix = "/say sync two", syncSuffix = "/say sync two end" }')
+test_hooks.selectTab("Lists")
+raid_two_card = next(card for card in test_hooks.listRows.values() if card["_pcListName"] == "Raid_Two")
+raid_two_card["_pcDuplicateButton"]._scripts.OnClick(raid_two_card["_pcDuplicateButton"])
+lua.globals().__namedFrames["PrioCastDuplicateListName"].SetText(lua.globals().__namedFrames["PrioCastDuplicateListName"], "Raid_Two_Copy")
+lua.globals().__namedFrames["PrioCastDuplicateListSave"]._scripts.OnClick(lua.globals().__namedFrames["PrioCastDuplicateListSave"])
+check("Duplicating a second list copies that list's rows and macro text",
+      lua.eval('PrioCastCharacterDB.lists["Raid_Two_Copy"].rotation == "Mortal Strike"')
+      and lua.eval('PrioCastCharacterDB.lists["Raid_Two_Copy"].rows[1].spell == "Heroic Strike"')
+      and lua.eval('PrioCastCharacterDB.lists["Raid_Two_Copy"].prefix == "/say two"')
+      and lua.eval('PrioCastCharacterDB.lists["Raid_Two_Copy"].suffix == "/say two end"')
+      and lua.eval('PrioCastCharacterDB.lists["Raid_Two_Copy"].syncPrefix == "/say sync two"')
+      and lua.eval('PrioCastCharacterDB.lists["Raid_Two_Copy"].syncSuffix == "/say sync two end"'))
+raid_one_card = next(card for card in test_hooks.listRows.values() if card["_pcListName"] == "My_Raid_List")
+raid_one_card["_pcDuplicateButton"]._scripts.OnClick(raid_one_card["_pcDuplicateButton"])
+lua.globals().__namedFrames["PrioCastDuplicateListName"].SetText(lua.globals().__namedFrames["PrioCastDuplicateListName"], "Raid_One_Copy")
+lua.globals().__namedFrames["PrioCastDuplicateListSave"]._scripts.OnClick(lua.globals().__namedFrames["PrioCastDuplicateListSave"])
+check("Duplicating again follows the newly chosen list both ways",
+      lua.eval('PrioCastCharacterDB.lists["Raid_One_Copy"].rotation == PrioCastCharacterDB.lists["My_Raid_List"].rotation')
+      and lua.eval('PrioCastCharacterDB.lists["Raid_One_Copy"].prefix == PrioCastCharacterDB.lists["My_Raid_List"].prefix')
+      and lua.eval('PrioCastCharacterDB.lists["Raid_One_Copy"].rows[1].spell == "Heroic Strike"') == False)
+
+
 if FAILURES:
     print("ADDON WIRE TEST FAILED:", len(FAILURES))
     sys.exit(1)

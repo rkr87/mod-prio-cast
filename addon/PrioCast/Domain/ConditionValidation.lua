@@ -4,8 +4,15 @@ local addonName, private = ...
 local ns = type(private) == "table" and private or _G.PrioCastPrivate
 setfenv(1, ns)
 
+-- Strip texture/hyperlink markup so pasted spell or item links read as names.
+function StripWowLinks(text)
+	text = text:gsub("|c%x+|H[^|]*|h%[(.-)%]|h|r", "%1")
+	text = text:gsub("|H[^|]*|h%[(.-)%]|h|r", "%1")
+	return text
+end
+
 function SplitConditionGroups(text)
-	text = TrimText(text)
+	text = StripWowLinks(TrimText(text))
 	-- Keep accepting the old [a,b][c] syntax as OR groups.
 	if text:match("^%[") then
 		local groups, rest = {}, text
@@ -20,7 +27,9 @@ function SplitConditionGroups(text)
 
 	-- Tokenize the readable expression. Parentheses attached to a condition
 	-- name (enemies(10), distance3d(20), etc.) are part of that atom.
-	local tokens, buf, i, functionDepth = {}, "", 1, 0
+	-- Tokenize the readable expression; parentheses after a name belong to its
+	-- atom, and quoted text is copied verbatim.
+	local tokens, buf, i, functionDepth, inQuotes = {}, "", 1, 0, false
 	local function flush()
 		local word = TrimText(buf); buf = ""
 		if word == "" then return end
@@ -29,11 +38,17 @@ function SplitConditionGroups(text)
 	end
 	while i <= #text do
 		local c = text:sub(i, i)
-		if functionDepth > 0 then
+		if inQuotes then
+			buf = buf .. c
+			if c == '"' then inQuotes = false end
+		elseif c == '"' then
+			buf = buf .. c
+			inQuotes = true
+		elseif functionDepth > 0 then
 			buf = buf .. c
 			if c == "(" then functionDepth = functionDepth + 1 elseif c == ")" then functionDepth = functionDepth - 1 end
 		elseif c == "(" then
-			if buf:match("^!*[%a_][%w_]*$") then buf = buf .. c; functionDepth = 1
+			if buf:match("^!*[@%a_][%w_]*$") then buf = buf .. c; functionDepth = 1
 			else flush(); tokens[#tokens + 1] = "(" end
 		elseif c == ")" then flush(); tokens[#tokens + 1] = ")"
 		elseif c == "," then flush(); tokens[#tokens + 1] = "AND"
@@ -60,6 +75,15 @@ function SplitConditionGroups(text)
 	local pos, parseOr = 1, nil
 	local function parsePrimary()
 		local token = tokens[pos]
+		if token == "!" or (token and token:upper() == "NOT") then
+			if tokens[pos + 1] == "(" then
+				pos = pos + 2
+				local node = parseOr()
+				if not node or tokens[pos] ~= ")" then return nil end
+				pos = pos + 1
+				return { neg = true, left = node }
+			end
+		end
 		if token == "(" then
 			pos = pos + 1
 			local node = parseOr()
@@ -94,6 +118,27 @@ function SplitConditionGroups(text)
 	local tree = parseOr()
 	if not tree or pos <= #tokens then return { text }, false, "malformed-expression" end
 
+	-- Push negation to atoms (De Morgan) so !(a OR b) matches server semantics.
+	local function pushNeg(node, negated)
+		if node.neg then return pushNeg(node.left, not negated) end
+		if node.atom then
+			local lead = node.atom:match("^(!*)") or ""
+			local bare = node.atom:sub(#lead + 1)
+			local negatedAtom = (#lead % 2 == 1)
+			if negated then negatedAtom = not negatedAtom end
+			if negatedAtom and bare:sub(1, 1) == "@" then return nil end
+			return { atom = (negatedAtom and "!" or "") .. bare }
+		end
+		local left = pushNeg(node.left, negated)
+		local right = pushNeg(node.right, negated)
+		if not left or not right then return nil end
+		local op = node.op
+		if negated then op = (op == "AND") and "OR" or "AND" end
+		return { op = op, left = left, right = right }
+	end
+	tree = pushNeg(tree, false)
+	if not tree then return { text }, false, "malformed-expression" end
+
 	-- The server wire format is OR-of-AND bracket groups; convert to DNF.
 	-- Bound expansion to keep a long pasted expression from growing without limit.
 	local function toDNF(node)
@@ -104,11 +149,11 @@ function SplitConditionGroups(text)
 		if node.op == "OR" then
 			for _, group in ipairs(left) do out[#out + 1] = group end
 			for _, group in ipairs(right) do out[#out + 1] = group end
-			if #out > 64 then return nil end
+			if #out > 256 then return nil end
 		else
 			for _, a in ipairs(left) do
 				for _, b in ipairs(right) do
-					if #out >= 64 then return nil end
+					if #out >= 256 then return nil end
 					local group = {}; for _, atom in ipairs(a) do group[#group + 1] = atom end
 					for _, atom in ipairs(b) do group[#group + 1] = atom end
 					out[#out + 1] = group
@@ -125,12 +170,15 @@ function SplitConditionGroups(text)
 end
 
 SplitConditionAtoms = function(text)
-	local atoms, start, depth = {}, 1, 0
+	local atoms, start, depth, inQuotes = {}, 1, 0, false
 	for i = 1, #text do
 		local ch = text:sub(i, i)
-		if ch == "(" then depth = depth + 1
-		elseif ch == ")" and depth > 0 then depth = depth - 1
-		elseif ch == "," and depth == 0 then atoms[#atoms + 1] = TrimText(text:sub(start, i - 1)); start = i + 1 end
+		if ch == '"' then inQuotes = not inQuotes end
+		if not inQuotes then
+			if ch == "(" then depth = depth + 1
+			elseif ch == ")" and depth > 0 then depth = depth - 1
+			elseif ch == "," and depth == 0 then atoms[#atoms + 1] = TrimText(text:sub(start, i - 1)); start = i + 1 end
+		end
 	end
 	atoms[#atoms + 1] = TrimText(text:sub(start))
 	return atoms
