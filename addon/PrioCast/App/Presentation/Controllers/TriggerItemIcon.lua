@@ -29,15 +29,20 @@ local function ApplyIcon(button, icon)
 	if tex and tex.SetTexture then tex:SetTexture(icon); tex:Show() end
 end
 
--- Default Blizzard bags and bank.
-local function UpdateContainerFrame(frame)
-	if not frame or not frame.size or not frame.GetID then return end
+-- Default Blizzard bags and bank. ContainerFrame_Update passes the container
+-- frame; ContainerFrame_UpdateCooldown passes (bagID, button) on 3.3.5a.
+local function UpdateContainerFrame(frame, button)
+	if type(frame) == "number" then
+		if type(button) == "table" and button.GetID then ApplyIcon(button, SlotIcon(frame, button:GetID())) end
+		return
+	end
+	if type(frame) ~= "table" or not frame.size or not frame.GetID then return end
 	local name = frame:GetName()
 	local bag = frame:GetID()
 	if not name then return end
 	for i = 1, frame.size do
-		local button = _G[name .. "Item" .. i]
-		if button then ApplyIcon(button, SlotIcon(bag, button:GetID())) end
+		local slotButton = _G[name .. "Item" .. i]
+		if slotButton then ApplyIcon(slotButton, SlotIcon(bag, slotButton:GetID())) end
 	end
 end
 
@@ -53,7 +58,7 @@ local function HookBlizzardBags()
 	if not hookedFrames.bank and BankFrameItemButton_Update then
 		hookedFrames.bank = true
 		hooksecurefunc("BankFrameItemButton_Update", function(button)
-			if button and not button.isBag then ApplyIcon(button, SlotIcon(BANK_CONTAINER, button:GetID())) end
+			if type(button) == "table" and not button.isBag then ApplyIcon(button, SlotIcon(BANK_CONTAINER, button:GetID())) end
 		end)
 	end
 end

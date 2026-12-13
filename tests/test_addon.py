@@ -4264,9 +4264,18 @@ icon_ns = setmetatable({
 icon_lua.execute('subscribedEvents = {}; function SubscribePrioCastEvent(name, fn) subscribedEvents[name] = fn end; ADDON_NAME = "PrioCast"; L = { UI_TRIGGER_ITEM_USE_HINT = "Activate your saved rotation with the {addon} rotation macro." }; function PrioCastLocalise(key, params) return (L[key]:gsub("{([%a_][%w_]*)}", function(name) local value = params and params[name]; return value == nil and ("{" .. name .. "}") or tostring(value) end)) end')
 icon_chunk = (addon_root / "App/Presentation/Controllers/TriggerItemIcon.lua").read_text(encoding="utf-8")
 icon_lua.execute("return function(...)\n" + icon_chunk + "\nend")("PrioCast", icon_lua.globals().icon_ns)
-icon_lua.execute('subscribedEvents["server/details-configuration-received"]({ triggerItemId = 60010, triggerItemName = "PrioCast Rotation" }); ContainerFrame_Update = function() end; icon_ns.RefreshTriggerItemIcons()')
+icon_lua.execute('subscribedEvents["server/details-configuration-received"]({ triggerItemId = 60010, triggerItemName = "PrioCast Rotation" }); ContainerFrame_Update = function() end; ContainerFrame_UpdateCooldown = function() end; icon_ns.RefreshTriggerItemIcons()')
 check("trigger bag hook retries when the default bag API loads late",
       icon_lua.eval('hooks.ContainerFrame_Update ~= nil and ContainerFrame1Item1.iconTexture.value == "Interface\\\\Icons\\\\INV_Misc_Book_08"'))
+icon_lua.execute('ContainerFrame1Item1.iconTexture.value = nil; __cdOk = pcall(hooks.ContainerFrame_UpdateCooldown, 0, ContainerFrame1Item1)')
+check("cooldown hook refreshes the slot from its bag ID and button arguments",
+      icon_lua.eval('__cdOk == true') and icon_lua.eval('ContainerFrame1Item1.iconTexture.value == "Interface\\\\Icons\\\\INV_Misc_Book_08"'))
+icon_lua.execute('ContainerFrame1Item1.iconTexture.value = "sentinel"; __cdStrayOk = pcall(function() hooks.ContainerFrame_UpdateCooldown(3); hooks.ContainerFrame_UpdateCooldown(nil); hooks.ContainerFrame_UpdateCooldown("x"); hooks.ContainerFrame_UpdateCooldown(0, "nobody") end)')
+check("cooldown hook ignores stray non-frame arguments",
+      icon_lua.eval('__cdStrayOk == true') and icon_lua.eval('ContainerFrame1Item1.iconTexture.value == "sentinel"'))
+icon_lua.execute('BankFrameItemButton_Update = function() end; icon_ns.RefreshTriggerItemIcons(); __bankOk = pcall(hooks.BankFrameItemButton_Update, 5)')
+check("bank hook tolerates non-button arguments",
+      icon_lua.eval('__bankOk == true and hooks.BankFrameItemButton_Update ~= nil'))
 check("tooltip-driven trigger macros and item actions show the book icon",
       icon_lua.eval('ActionButton1.icon.value == ActionButton3.icon.value and ActionButton1.icon.value ~= nil'))
 check("other macros and explicit tooltip icons are left alone",
