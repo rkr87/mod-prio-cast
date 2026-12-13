@@ -100,6 +100,24 @@ jobs:
               kind = intent.split(":", 1)[1]
               pr_number = number
               pr_title = pr["title"]
+              pr_body = pr.get("body") or ""
+              refs = []
+              for match in re.finditer(r"(?<![\w/])#(\d+)", pr_body):
+                  ref = match.group(1)
+                  if ref != number and ref not in refs:
+                      refs.append(ref)
+              entries = []
+              for ref in refs:
+                  try:
+                      item = json.loads(gh("api", f"repos/{repo}/pulls/{ref}"))
+                  except subprocess.CalledProcessError:
+                      continue
+                  if not item.get("merged"):
+                      raise SystemExit(f"Referenced PR #{ref} is not merged; release notes must not describe unmerged work.")
+                  entries.append(f"- #{ref} {item['title']}")
+              with open("release-details.md", "w", encoding="utf-8") as details:
+                  if entries:
+                      details.write("### Changes\n" + "\n".join(entries) + "\n")
               print(f"Merged staging PR #{number} with {intent}")
 
           release = "false" if kind == "none" else "true"
@@ -223,16 +241,20 @@ jobs:
           tag="build-${RUN_NUMBER}-${RUN_ATTEMPT}"
           title="PrioCast ${ADDON_VERSION} / module ${MODULE_VERSION} (${short_sha})"
           if [ "$EVENT_NAME" = "push" ]; then
-            notes=$(printf '%s\n\nReleased from staging PR #%s (intent: `release:%s`), squash commit `%s`.\n\nAssets are separate installable archives: the addon ZIP contains `PrioCast/`; the server module ZIP contains `mod-prio-cast/`.' "$PR_TITLE" "$PR_NUMBER" "$RELEASE_KIND" "$COMMIT_SHA")
+            {
+              if [ -s release-details.md ]; then cat release-details.md; printf '\n'; elif [ -n "$PR_TITLE" ]; then printf '%s\n\n' "$PR_TITLE"; fi
+              printf 'Released from staging PR #%s (intent: `release:%s`), squash commit `%s`.\n\n' "$PR_NUMBER" "$RELEASE_KIND" "$COMMIT_SHA"
+              printf 'Assets are separate installable archives: the addon ZIP contains `PrioCast/`; the server module ZIP contains `mod-prio-cast/`.\n'
+            } > release-notes.md
           else
-            notes=$(printf 'Manual workflow dispatch (intent: `release:%s`), commit `%s`.\n\nAssets are separate installable archives: the addon ZIP contains `PrioCast/`; the server module ZIP contains `mod-prio-cast/`.' "$RELEASE_KIND" "$COMMIT_SHA")
+            printf 'Manual workflow dispatch (intent: `release:%s`), commit `%s`.\n\nAssets are separate installable archives: the addon ZIP contains `PrioCast/`; the server module ZIP contains `mod-prio-cast/`.\n' "$RELEASE_KIND" "$COMMIT_SHA" > release-notes.md
           fi
           gh release create "$tag" \
             "dist/$ADDON_ASSET" \
             "dist/$MODULE_ASSET" \
             --target "$COMMIT_SHA" \
             --title "$title" \
-            --notes "$notes"
+            --notes-file release-notes.md
 
       - name: Rebase staging onto master
         if: github.event_name == 'push'
